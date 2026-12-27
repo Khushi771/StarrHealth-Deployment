@@ -14,7 +14,24 @@ class EligibilityFact(BaseModel):
     quote: str
 
 
+class HindiNote(BaseModel):
+    original: str | None
+    english: str | None
+    handwritten: bool
+    unclear: bool
+
+    @property
+    def needs_review(self) -> bool:
+        return (
+            self.unclear
+            or not re.search(r"[ऀ-ॿ]", self.original or "")
+            or not re.search(r"[A-Za-z]", self.english or "")
+            or any("[?]" in (value or "") for value in (self.original, self.english))
+        )
+
+
 class Page(BaseModel):
+    hindi: HindiNote | None = None
     eligibility: list[EligibilityFact] = []
     page_number: PositiveInt
     duplicate_of: PositiveInt | None = None

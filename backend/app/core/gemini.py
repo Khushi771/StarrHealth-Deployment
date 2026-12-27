@@ -81,6 +81,17 @@ def page_payload(images):
         {
             "page_number": {"type": "INTEGER"},
             "document_type": {"type": "STRING", "enum": DOCUMENT_TYPES},
+            "hindi": {
+                **obj(
+                    {
+                        "original": {"type": "STRING", "nullable": True},
+                        "english": {"type": "STRING", "nullable": True},
+                        "handwritten": {"type": "BOOLEAN"},
+                        "unclear": {"type": "BOOLEAN"},
+                    }
+                ),
+                "nullable": True,
+            },
             "eligibility": obj(
                 {
                     field: {

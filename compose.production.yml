@@ -1,0 +1,58 @@
+# Docker Compose 2.24.4+. Use a separate project and fresh database.
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ""
+      POSTGRES_PASSWORD_FILE: /run/secrets/bootstrap_password
+    secrets: [bootstrap_password, application_password]
+    volumes:
+      - ./deploy/role.sql:/docker-entrypoint-initdb.d/role.sql:ro
+    networks: [database]
+    command: ["postgres", "-c", "log_min_error_statement=panic", "-c", "log_parameter_max_length_on_error=0"]
+  api:
+    ports: !reset []
+    networks: [default, database]
+    environment:
+      <<: &protected
+        APP_MODE: production
+        POSTGRES_USER: starr_app
+        POSTGRES_PASSWORD: ""
+        POSTGRES_PASSWORD_FILE: /run/secrets/application_password
+        SOAP_PASSWORD: ""
+        SOAP_PASSWORD_FILE: /run/secrets/soap_password
+        GEMINI_KEY: ""
+        GEMINI_KEY_FILE: /run/secrets/model_key
+        PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}
+        APPROVED_INDIA_HOSTS: ${APPROVED_INDIA_HOSTS:?Set approved hostnames}
+        INDIA_RESIDENCY_VERIFIED: ${INDIA_RESIDENCY_VERIFIED:-false}
+        MODEL_GATEWAY_ORIGIN: ${MODEL_GATEWAY_ORIGIN:?Set model gateway}
+      ACCOUNTS_FILE: /run/secrets/accounts
+    secrets: [accounts, application_password, soap_password, model_key]
+  worker:
+    networks: [default, database]
+    environment: *protected
+    secrets: [application_password, soap_password, model_key]
+  frontend:
+    ports: !override
+      - "127.0.0.1:${TLS_PORT:-8443}:8443"
+    secrets: [tls_cert, tls_key]
+    volumes:
+      - ./deploy/tls.conf:/etc/nginx/starr/tls.conf:ro
+networks:
+  database:
+    internal: true
+secrets:
+  accounts:
+    file: ${SECRET_DIR:-./secrets}/accounts.json
+  application_password:
+    file: ${SECRET_DIR:-./secrets}/application_password
+  bootstrap_password:
+    file: ${SECRET_DIR:-./secrets}/bootstrap_password
+  soap_password:
+    file: ${SECRET_DIR:-./secrets}/soap_password
+  model_key:
+    file: ${SECRET_DIR:-./secrets}/model_key
+  tls_cert:
+    file: ${SECRET_DIR:-./secrets}/tls.crt
+  tls_key:
+    file: ${SECRET_DIR:-./secrets}/tls.key

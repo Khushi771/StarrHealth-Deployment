@@ -1,3 +1,4 @@
+import { useSession } from "./Session";
 import { UserPlus } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
@@ -18,6 +19,7 @@ export function AssignClaim({
   finish,
   requiredOfficer,
 }: Props) {
+  const session = useSession();
   const dialog = useRef<HTMLDialogElement>(null);
   const [id, setID] = useState(officer);
   const [busy, setBusy] = useState(false);
@@ -83,6 +85,7 @@ export function AssignClaim({
             required
             autoComplete="off"
             maxLength={64}
+            readOnly={!!session.user}
             value={id}
             disabled={busy}
             onChange={(e) => setID(e.target.value)}

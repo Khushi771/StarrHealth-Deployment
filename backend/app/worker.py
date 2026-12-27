@@ -1,13 +1,13 @@
 """Single-consumer worker for synthetic claim packets."""
 
 import asyncio
-import os
 from pathlib import Path
 
 import asyncpg
 import httpx
 
 from app.core.config import SoapSettings
+from app.core.deployment import check_database, mode, secret, validate_deployment
 from app.core.gemini import worker_settings
 from app.core.soap_constants import POLICY_NOT_FOUND
 from app.core.worker_constants import (
@@ -62,15 +62,18 @@ async def handle(pool, job, policies, http, key):
 
 
 async def main():
+    validate_deployment()
     worker_settings()  # Validate before claiming jobs.
     settings = SoapSettings.from_env()
     pool = await create_pool()
-    key = os.getenv("GEMINI_KEY")
+    key = secret("GEMINI_KEY")
     try:
-        async with httpx.AsyncClient(timeout=settings.timeout_seconds) as http:
+        await check_database(pool)
+        async with httpx.AsyncClient(trust_env=False, timeout=settings.timeout_seconds) as http:
             policies = PolicyClient(http, settings)
             async with asyncio.TaskGroup() as group:
-                group.create_task(run_outbox(pool, policies))
+                if mode() != "evaluation":
+                    group.create_task(run_outbox(pool, policies))
                 while True:
                     job = await acquire(pool)
                     HEARTBEAT.touch()

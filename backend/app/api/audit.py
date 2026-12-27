@@ -18,8 +18,19 @@ async def officer_connection(
         str | None, Header(alias="X-Action-Reason", min_length=1, max_length=240)
     ] = None,
 ):
-    """Headers are self-reported until replaced with authenticated officer identity."""
+    """The production session is authoritative. Local demos use the officer header."""
+    actor = getattr(request.state, "officer", None)
+    officer = actor or officer
     async with request.app.state.pool.acquire() as conn, conn.transaction():
+        if actor and "claim_id" in request.path_params:
+            claim_id = request.path_params["claim_id"]
+            owner = await conn.fetchval(
+                "SELECT owner FROM claim_jobs WHERE claim_id=$1 FOR UPDATE", claim_id
+            )
+            if owner and owner != actor:
+                raise HTTPException(403, "Claim assigned to another officer")
+            if not owner and request.url.path.rsplit("/", 1)[-1] not in {"owner", "retry"}:
+                raise HTTPException(403, "Assign the claim to yourself first")
         await conn.execute(
             """
             SELECT set_config('starr.officer_id',$1,true),

@@ -1,0 +1,48 @@
+.signIn {
+  max-width: 390px;
+  margin: 12vh auto;
+  padding: 32px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 10px 40px #102b420c;
+}
+.signIn svg {
+  color: var(--teal);
+  margin-bottom: 12px;
+}
+.signIn form,
+.signIn label {
+  display: grid;
+  gap: 14px;
+}
+.signIn label {
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.signIn p {
+  color: var(--muted);
+}
+.signOut {
+  color: white;
+  background: transparent;
+  border-color: #ffffff40;
+  padding: 7px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.signOut:hover:not(:disabled) {
+  background: white;
+}
+@media (max-width: 640px) {
+  .bar:has(.signOut) {
+    flex-wrap: wrap;
+    height: auto;
+    gap: 10px;
+    padding-block: 10px;
+  }
+  .bar .signOut {
+    margin-left: auto;
+  }
+}

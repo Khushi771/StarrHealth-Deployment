@@ -23,10 +23,10 @@ def reusable_extraction(job):
     if saved["extraction_version"] == EXTRACTION_VERSION:
         return saved
     # Resume in-flight claims with their original evidence. Do not infer missing facts.
-    if EXTRACTION_VERSION == "pages-v5" and saved["extraction_version"] == "pages-v4":
+    if EXTRACTION_VERSION == "pages-v6" and saved["extraction_version"] in {"pages-v4", "pages-v5"}:
         return saved
     # v3 lacks the stay label required by the 2027 endorsement.
-    if saved["extraction_version"] == "pages-v3" and EXTRACTION_VERSION in {"pages-v4", "pages-v5"}:
+    if saved["extraction_version"] == "pages-v3" and EXTRACTION_VERSION == "pages-v6":
         admission = saved["extraction"].get("admission_date")
         if admission and admission < EFFECTIVE.isoformat():
             return saved

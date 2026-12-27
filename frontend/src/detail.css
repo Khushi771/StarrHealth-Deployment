@@ -90,7 +90,7 @@
   box-shadow: 0 2px 8px #192e4822;
   overflow: hidden;
 }
-.sheet img {
+.scanLayer {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -170,4 +170,73 @@ summary {
   .fact {
     padding: 14px;
   }
+}
+
+.scanLayer img {
+  display: block;
+  width: 100%;
+}
+.sourceMark {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 2px;
+  outline: 2px solid #bd7000;
+  outline-offset: 2px;
+  background: #ffcd3040;
+  box-shadow: 0 0 0 3px #ffcd3040;
+  mix-blend-mode: multiply;
+}
+.sourceHint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 15px;
+  font-size: 12px;
+  color: var(--muted);
+  background: #f6f9fd;
+  border-bottom: 1px solid var(--line);
+}
+.sourceHint[data-found="true"] {
+  background: #fff8df;
+  color: #805300;
+}
+.sourceHint strong {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sourceValue {
+  padding: 0;
+  margin-top: 5px;
+  border: 0;
+  border-radius: 2px;
+  text-align: left;
+  font-weight: 600;
+  background: transparent;
+  text-decoration: underline dotted #8ba9ad;
+  text-underline-offset: 4px;
+}
+.sourceValue:hover {
+  text-decoration-style: solid;
+}
+
+.bilingual [lang="hi"] {
+  margin: 12px 0 18px;
+  padding: 12px 15px;
+  background: #f2f8f8;
+  border-radius: 10px;
+}
+.bilingual .sourceValue {
+  font:
+    400 17px/1.7 "Noto Sans Devanagari",
+    sans-serif;
+  color: #134f53;
+}
+.bilingual [lang="en"] {
+  white-space: pre-line;
+  line-height: 1.6;
+  margin-top: 6px;
 }

@@ -1,3 +1,6 @@
+import { useSession } from "./Session";
+import { ClaimChat } from "./ClaimChat";
+import type { Select, Target } from "./highlights";
 import { CircleCheck, Info } from "lucide-react";
 import { ProcessingStatus } from "./ProcessingStatus";
 import { AssignClaim } from "./AssignClaim";
@@ -13,6 +16,7 @@ import {
   type Observation,
 } from "./DocumentViewer";
 import { label, money } from "./format";
+import "@fontsource/noto-sans-devanagari/devanagari-400.css";
 import "./detail.css";
 
 type Value = string | number | null;
@@ -48,7 +52,10 @@ export type Detail = Claim & {
     | (Report & {
         review?: { officer: string; action: string; reason: string };
         extraction?: Extraction;
-        reconciliation?: { fields: Record<string, Field> };
+        reconciliation?: {
+          fields: Record<string, Field>;
+          hindi_review_pages?: number[];
+        };
       })
     | null;
 };
@@ -76,7 +83,7 @@ function Fields({
 }: {
   claim: Detail;
   current: number;
-  select: (n: number) => void;
+  select: Select;
 }) {
   const extraction = claim.result?.extraction;
   if (!extraction)
@@ -86,13 +93,13 @@ function Fields({
       </div>
     );
   const fields = claim.result?.reconciliation?.fields ?? {};
-  function link(page: number | null) {
+  function link(page: number | null, target?: Target) {
     if (!page || !claim.pages.some((p) => p.page_number === page)) return null;
     return (
       <button
         className="source"
         aria-pressed={page === current}
-        onClick={() => select(page)}
+        onClick={() => select(page, target)}
       >
         <FileText size={13} />
         Page {page}
@@ -106,6 +113,47 @@ function Fields({
   ]);
   return (
     <>
+      {extraction.pages?.map(({ hindi, page_number, duplicate_of }) => {
+        if (!hindi || duplicate_of) return null;
+        const check =
+          hindi.unclear ||
+          claim.result?.reconciliation?.hindi_review_pages?.includes(
+            page_number,
+          );
+        return (
+          <div className="fact bilingual" key={page_number}>
+            <div className="value">
+              <b>
+                {hindi.handwritten ? "Handwritten Hindi" : "Hindi"} · Original
+              </b>
+              {link(page_number)}
+            </div>
+            {check && (
+              <p className="warning">
+                Verify unclear text against the scan before deciding.
+              </p>
+            )}
+            <div lang="hi">
+              {hindi.original?.split("\n").map(
+                (text, i) =>
+                  text.trim() && (
+                    <button
+                      className="sourceValue"
+                      key={i}
+                      onClick={() =>
+                        select(page_number, { field: "hindi", value: text })
+                      }
+                    >
+                      {text}
+                    </button>
+                  ),
+              ) || "—"}
+            </div>
+            <small>English translation · Machine generated</small>
+            <p lang="en">{hindi.english || "Translation unavailable"}</p>
+          </div>
+        );
+      })}
       {Array.from(keys).map((key) => {
         const field = fields[key];
         const value = field ? field.value : Reflect.get(extraction, key);
@@ -116,9 +164,19 @@ function Fields({
             <div className="value">
               <div>
                 <small>{label(key)}</small>
-                <b>{display(key, value)}</b>
+                {page && value != null ? (
+                  <button
+                    className="sourceValue"
+                    title={"Show " + label(key) + " on page " + page}
+                    onClick={() => select(page, { field: key, value })}
+                  >
+                    {display(key, value)}
+                  </button>
+                ) : (
+                  <b>{display(key, value)}</b>
+                )}
               </div>
-              {link(page)}
+              {link(page, { field: key, value })}
             </div>
             {field?.reason === "policy_dob_at_admission" && (
               <small>Calculated from policy date of birth at admission</small>
@@ -138,7 +196,7 @@ function Fields({
                       </small>
                       {display(key, item.value)}
                     </div>
-                    {link(item.page)}
+                    {link(item.page, { field: key, value: item.value })}
                   </div>
                 ))}
               </details>
@@ -154,7 +212,11 @@ function Fields({
             {line.description}
             <b>{money(line.amount)}</b>
           </div>
-          {link(line.page)}
+          {link(line.page, {
+            field: "charge",
+            description: line.description,
+            value: line.amount,
+          })}
         </div>
       ))}
       {extraction.pages?.map((p) => {
@@ -180,13 +242,15 @@ function Fields({
             </div>
             {extra.map(([key, value]) => (
               <p key={key}>
-                {label(key)} · {display(key, value as Value)}
+                {label(key)} · {display(key, value as Value)}{" "}
+                {link(p.page_number, { field: key, value: value as Value })}
               </p>
             ))}
             {p.eligibility?.map((fact, i) => (
               <p key={i}>
                 {label(fact.field)} · {fact.value}
                 <small>{fact.quote}</small>
+                {link(p.page_number, { field: fact.field, value: fact.quote })}
               </p>
             ))}
           </div>
@@ -207,6 +271,8 @@ export function ClaimDetail({
   setOfficer: (id: string) => void;
   refreshQueue: () => void;
 }) {
+  const session = useSession();
+  const readOnly = session.role === "auditor";
   const [assigning, assign] = useState(false);
   const [message, notify] = useState<{ text: string; success: boolean }>();
   const [claim, setClaim] = useState<Detail>();
@@ -214,6 +280,7 @@ export function ClaimDetail({
   const [attempt, retry] = useState(0);
   const [panel, setPanel] = useState("pricing");
 
+  const [target, setTarget] = useState<Target>();
   const [current, setCurrent] = useState(1);
   useEffect(() => {
     const controller = new AbortController();
@@ -235,6 +302,7 @@ export function ClaimDetail({
         }
         const data: Detail = await response.json();
         if (controller.signal.aborted) return;
+        setTarget(undefined);
         setClaim(data);
         if (["processing", "queued"].includes(data.status))
           timer = window.setTimeout(load, 2000);
@@ -249,7 +317,8 @@ export function ClaimDetail({
     };
   }, [id, attempt]);
 
-  function select(page: number) {
+  function select(page: number, target?: Target) {
+    setTarget(target);
     setCurrent(page);
     if (window.matchMedia("(max-width: 840px)").matches)
       document.querySelector(".viewer")?.scrollIntoView();
@@ -287,32 +356,38 @@ export function ClaimDetail({
                 )}
               </span>
             </div>
-            <div className="claimButtons">
-              {claim.owner ? (
-                <span className="ownerLabel">Owner · {claim.owner}</span>
-              ) : (
-                (!claim.final_decision || claim.result?.review?.officer) && (
-                  <button
-                    className="actionTrigger"
-                    onClick={() => {
-                      notify(undefined);
-                      assign(true);
-                    }}
-                  >
-                    Assign to me
-                  </button>
-                )
-              )}
-              <button
-                className="refresh actionTrigger"
-                disabled={!claim.owner || claim.status !== "ready"}
-                title={claim.owner ? undefined : "Assign this claim first"}
-                popoverTarget="officerActions"
-              >
-                <ClipboardCheck size={17} />
-                Officer actions
-              </button>
-            </div>
+            {!readOnly && (
+              <div className="claimButtons">
+                {claim.owner ? (
+                  <span className="ownerLabel">Owner · {claim.owner}</span>
+                ) : (
+                  (!claim.final_decision || claim.result?.review?.officer) && (
+                    <button
+                      className="actionTrigger"
+                      onClick={() => {
+                        notify(undefined);
+                        assign(true);
+                      }}
+                    >
+                      Assign to me
+                    </button>
+                  )
+                )}
+                <button
+                  className="refresh actionTrigger"
+                  disabled={
+                    !claim.owner ||
+                    claim.status !== "ready" ||
+                    (!!session.user && session.user !== claim.owner)
+                  }
+                  title={claim.owner ? undefined : "Assign this claim first"}
+                  popoverTarget="officerActions"
+                >
+                  <ClipboardCheck size={17} />
+                  Officer actions
+                </button>
+              </div>
+            )}
           </div>
           {assigning && (
             <AssignClaim
@@ -407,6 +482,7 @@ export function ClaimDetail({
           )}
           <div className="split">
             <DocumentViewer
+              target={target}
               pages={claim.pages}
               observations={claim.result?.extraction?.pages ?? []}
               current={current}
@@ -435,8 +511,24 @@ export function ClaimDetail({
                 >
                   Audit trail
                 </button>
+                <button
+                  aria-pressed={panel === "chat"}
+                  disabled={readOnly || claim.status !== "ready"}
+                  onClick={() => setPanel("chat")}
+                >
+                  Chat
+                </button>
               </nav>
-              {panel === "history" ? (
+              {claim.status === "ready" && (
+                <ClaimChat
+                  key={claim.revision}
+                  id={claim.claim_id}
+                  revision={claim.revision}
+                  active={panel === "chat"}
+                  select={select}
+                />
+              )}
+              {panel === "chat" ? null : panel === "history" ? (
                 <AuditTrail
                   key={claim.revision + "-" + claim.owner}
                   id={claim.claim_id}

@@ -2,13 +2,15 @@ import os
 
 from pydantic import BaseModel, Field, HttpUrl, SecretStr
 
+from app.core.deployment import secret
+
 
 def database_settings() -> dict[str, str]:
     return {
         "host": os.getenv("POSTGRES_HOST", "localhost"),
         "database": os.environ["POSTGRES_DB"],
         "user": os.environ["POSTGRES_USER"],
-        "password": os.environ["POSTGRES_PASSWORD"],
+        "password": secret("POSTGRES_PASSWORD"),
     }
 
 
@@ -27,4 +29,5 @@ class SoapSettings(BaseModel):
             key = f"SOAP_{field.upper()}"
             if key in os.environ:
                 values[field] = os.environ[key]
+        values["password"] = secret("SOAP_PASSWORD")
         return cls.model_validate(values)

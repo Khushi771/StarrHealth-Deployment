@@ -1,3 +1,4 @@
+import { Session, useSession, SignOut } from "./Session";
 import { ClaimUpload } from "./ClaimUpload";
 import { Operations } from "./Operations";
 import "./operations.css";
@@ -57,7 +58,8 @@ const cards = [
 ] as const;
 function App() {
   const [uploading, setUploading] = useState(false);
-  const [officer, setOfficer] = useState("");
+  const session = useSession();
+  const [officer, setOfficer] = useState(session.user ?? "");
   const [route, setRoute] = useState(location.hash);
   useEffect(() => {
     const navigate = () => {
@@ -151,6 +153,11 @@ function App() {
             <UserRound size={17} />
             {officer ? "Officer " + officer : "Claims officer"}
           </div>
+          {session.role === "demo" ? (
+            <strong>Public demo · Synthetic data only</strong>
+          ) : (
+            session.user && <SignOut />
+          )}
         </div>
       </header>
       {route === "#operations" ? (
@@ -193,9 +200,11 @@ function App() {
               <RefreshCw size={15} className={busy ? "spin" : ""} />
               <span>Refresh</span>
             </button>
-            <button className="refresh" onClick={() => setUploading(true)}>
-              <Upload size={16} /> Upload claim
-            </button>
+            {session.role !== "auditor" && (
+              <button className="refresh" onClick={() => setUploading(true)}>
+                <Upload size={16} /> Upload claim
+              </button>
+            )}
             {uploading && (
               <ClaimUpload
                 close={() => setUploading(false)}
@@ -391,4 +400,8 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <Session>
+    <App />
+  </Session>,
+);

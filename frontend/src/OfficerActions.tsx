@@ -1,3 +1,4 @@
+import { useSession } from "./Session";
 import { useConfirmation } from "./Confirmation";
 import { useReviewTime } from "./useReviewTime";
 import { useState, type FormEvent } from "react";
@@ -33,6 +34,7 @@ export function OfficerActions({
   select,
   reload,
 }: Props) {
+  const session = useSession();
   const { ask, dialog } = useConfirmation();
   const [action, choose] = useState<Action | "">("");
   const [decision, setDecision] = useState("");
@@ -262,6 +264,7 @@ export function OfficerActions({
               required
               autoComplete="off"
               maxLength={64}
+              readOnly={!!session.user}
               value={officer}
               onChange={(e) => setOfficer(e.target.value)}
               placeholder="Enter your officer ID"

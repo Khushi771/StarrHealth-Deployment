@@ -122,6 +122,8 @@ def adjudicate(packet, policy, checks, evidence=None, *, network=None):
     report = checks["reconciliation"]
     if report["requires_review"]:
         review.append("7.2 Resolve outstanding document checks")
+    for page in report.get("hindi_review_pages", []):
+        review.append(f"7.2 Verify Hindi transcription and translation on page {page}")
     for name in supplemental.get("unresolved", []):
         review.append(f"7.2 Verify conflicting or invalid {name}")
     if any(

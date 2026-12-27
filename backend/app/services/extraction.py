@@ -4,8 +4,9 @@ from decimal import Decimal
 
 import httpx
 
+from app.core.deployment import model_url
 from app.core.gemini import page_payload, worker_settings
-from app.core.gemini_constants import GEMINI_URL, PAGE_RETRY_PROMPT
+from app.core.gemini_constants import PAGE_RETRY_PROMPT
 from app.schemas.claim import Extraction, PageExtraction
 from app.services.deduplication import PageMap, identify_pages
 
@@ -25,7 +26,7 @@ async def extract(http: httpx.AsyncClient, key: str, pages: list[bytes]) -> tupl
 
     async def request():
         response = await http.post(
-            GEMINI_URL.format(model=settings.model),
+            model_url(settings.model),
             headers={"x-goog-api-key": key},
             json=payload,
             timeout=settings.timeout_seconds,

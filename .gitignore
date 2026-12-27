@@ -11,3 +11,8 @@ uploads/
 *.zip
 *.log
 .ruff_cache/
+/secrets/
+*.pem
+*.key
+*.p12
+*.dump

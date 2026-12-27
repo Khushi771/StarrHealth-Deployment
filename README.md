@@ -4,6 +4,31 @@ The claims workbench combines a React frontend, FastAPI, an asynchronous
 worker and PostgreSQL with pgvector. See the [implementation plan](implementation_plan.md)
 for the officer pilot and deployment constraints.
 
+## Public hackathon demo
+
+Visitors go directly to the queue as Officer Demo. No account or password is
+needed. Use only synthetic files. Anyone with the link can see uploads, change
+shared claims, submit sandbox decisions and consume model quota.
+
+Use Compose 2.24.4+ with a separate project. Copy `.env.example` to
+`.env.demo`, set a new database password, sandbox credentials and a limited
+model key. Choose an unused WORKBENCH_PORT if running alongside local.
+
+```sh
+docker compose --env-file .env.demo -p starr-demo -f docker-compose.yml -f compose.demo.yml up -d --build --wait
+```
+
+Publish the frontend port through the host's HTTPS reverse proxy. Both
+the workbench and the evaluation hook use that same URL. The demo starts
+with an empty queue. Upload synthetic samples before sharing the link.
+
+## Deployment modes
+
+The default local workbench is for synthetic data only. Use
+[the deployment and security guide](docs/deployment-security.md) for
+the separate evaluation-only API, protected HTTPS workbench, account
+provisioning, India residency checks and disposable restore test.
+
 ## Full-stack installation
 
 Use Docker with Compose v2 and start in the repository root. On a fresh
@@ -37,7 +62,7 @@ Re-run the startup command after changing settings. Missing keys prevent
 live extraction or lookup. Missing policy wording prevents verified citations.
 Enable `ENABLE_EVAL=true` only in an isolated synthetic evaluation deployment.
 
-Both host ports bind to loopback. The pilot uses self-reported officer IDs.
+Both local host ports bind to loopback. Local mode uses self-reported officer IDs.
 The stack still uses external services when configured. Keep real patient
 data out until identity controls and India-resident processing are verified.
 
@@ -452,7 +477,7 @@ using saved CLM012 inputs, with ENABLE_CLAUSE_LLM enabled.
 
 ### Day 3 · Eligibility evidence
 
-New packets use `pages-v5` in the existing extraction request. Each recorded
+New packets use `pages-v6` in the existing extraction request. Each recorded
 observation carries a page and a short model-transcribed quote. See
 `result.reconciliation.eligibility` for resolved values, sources and
 unresolved fields. Duplicate pages are ignored. A missing accident answer
@@ -700,9 +725,47 @@ requests and simulates the status changes.
 
 Choose **Open** on a queue row. Select a page number next to a field or bill
 item to view the corresponding scan. Expand a field's sources to compare
-observations. Policy records can have no document page. The API provides
-page references without text coordinates, so the viewer marks the selected
-page and leaves the scan unannotated.
+observations. Policy records can have no document page.
+
+### Day 5 · Hindi documents
+
+Use **Upload claim** with synthetic scans and open **Extracted fields**. Hindi
+pages show the original transcription, a machine translation and a page link.
+Click an original line to request a local Hindi and English word match. If the
+scan cannot be matched reliably the viewer opens the page without a box.
+
+Gemini reads Hindi and mixed English in the existing extraction request.
+Each page can carry a nullable `hindi` object with `original`, `english`,
+`handwritten` and `unclear`. Structured fields use transliterated names,
+English clinical terms and normalized dates and amounts. The free-text
+translation is for officers. It never supplies rules or payment calculations.
+Uncertain readings, missing translations and unreadable fragments on detected
+Hindi pages trigger review without a fraud flag. The evaluation API is unchanged.
+Previously checkpointed extractions keep their original evidence and do not
+gain Hindi annotations retroactively.
+
+[Hindi benchmark and reproduction steps](docs/hindi-benchmark.md)
+
+### Day 5 · Source document highlighting
+
+Select an underlined extracted value, a page button beside a field or an
+individual observation, or expand a bill charge. The viewer opens the source
+page and centers an amber highlight on a reliable match. The highlight tracks
+zoom and rotation. Manual page navigation clears the selection.
+
+The API uses local Tesseract with English and Hindi language data on demand at
+`GET /api/claims/{claim_id}/pages/{page_number}/words`. The Docker image
+includes it. For a native API install, ensure the `tesseract` executable and
+English and Hindi data are present. The endpoint reads the rendered PNG and returns
+word boxes relative to its dimensions with no-store caching. It makes no
+external requests and does not update the claim. Gemini remains the extractor.
+
+Matching stays within one OCR line. English date, age and total labels help
+distinguish similar values. Charges require the description and original
+billed amount on the same line. The matched words must each score at least
+70 on Tesseract's confidence scale. Ambiguous matches, unsupported scripts,
+poor scans or unavailable OCR fall back to the source page. Treat highlights
+as navigation aids and check the original scan before deciding.
 
 Use the page selector for the full packet, including duplicates. Zoom,
 rotation and reset affect only the preview. Changing pages resets the view.
@@ -729,6 +792,33 @@ the policy text unavailable.
 The browser tests use day2-CLM001, a flagged claim and a simulated officer
 decision with mismatched policy evidence. Run `npm test` from frontend with
 the local services running.
+
+### Day 5 · Claim-grounded officer chat
+
+Open a ready claim and select **Chat**. Ask about the recommendation,
+deductions, specific charge categories, policy clauses, fraud signals,
+hospital network, stay dates, patient details or Hindi notes. Page links
+open the corresponding scan. Expand a clause to check the original text.
+Ask “What if the hospital were non-network?” for a read-only M7 estimate.
+
+The API accepts `POST /api/claims/{claim_id}/chat` with a question of up to
+500 characters, the displayed revision and optional previous topic keys.
+It loads one claim from the server, rejects stale revisions, and uses the
+workbench preview for older packets. Prices come from the deterministic
+rules, and policy quotes come from the hash-verified plan PDF. M7 is a
+separate source. Chat cannot approve, edit or submit decisions. The UI
+keeps turns in memory while switching tabs and clears them on changing
+claim or revision. This does not add officer authentication to the pilot.
+
+Local topic lookup works by default. For the synthetic demo, set
+`ENABLE_CLAIM_CHAT=true` with `GEMINI_KEY` and `GEMINI_MODEL`, then recreate
+the API with `docker compose up -d --build --wait api`. When enabled,
+Gemini receives the typed question and allowlisted previous topic names.
+The server sends no document images, claim records or previous answers
+to Gemini for chat. Never type real patient data in the pilot. The model
+selects evidence topics only. Unknown output or provider failure falls
+back to local lookup. An unsupported request can return no answer.
+The chat covers extracted observations, not arbitrary text on every scan.
 
 ### Day 4 · Officer actions
 

@@ -1,3 +1,4 @@
+import { useSession } from "./Session";
 import { useState } from "react";
 import { CircleAlert, CircleCheck, LoaderCircle, RotateCw } from "lucide-react";
 import type { Detail } from "./ClaimDetail";
@@ -14,6 +15,7 @@ export function ProcessingStatus({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const session = useSession();
   const failed = claim.status === "failed";
   async function retry() {
     setBusy(true);
@@ -77,7 +79,7 @@ export function ProcessingStatus({
           </div>
         )}
       </div>
-      {failed && (
+      {failed && session.role !== "auditor" && (
         <button disabled={busy} onClick={retry}>
           <RotateCw size={15} /> {busy ? "Retrying…" : "Retry processing"}
         </button>

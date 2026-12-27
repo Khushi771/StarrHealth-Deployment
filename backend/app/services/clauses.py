@@ -19,8 +19,8 @@ from app.core.clause_constants import (
     TERMS,
     VERSION,
 )
+from app.core.deployment import model_url
 from app.core.gemini import obj, payload, worker_settings
-from app.core.gemini_constants import GEMINI_URL
 from app.db.claims import save_step
 from app.services.reconciliation import normalized
 from app.services.rules import m7
@@ -137,7 +137,7 @@ def citations(ruling, clauses):
 
 async def interpret(http, key, model, body):
     response = await http.post(
-        GEMINI_URL.format(model=model),
+        model_url(model),
         headers={"x-goog-api-key": key},
         json=body,
         timeout=worker_settings().timeout_seconds,

@@ -98,7 +98,11 @@ try {
     .locator(".identity")
     .getByRole("button", { name: "Officer actions" })
     .click();
-  assert.equal(await page.locator(".panels button").count(), 3);
+  assert.equal(await page.locator(".panels button").count(), 4);
+  assert.equal(
+    await page.locator(".panels").getByText("Officer actions").count(),
+    0,
+  );
   await page.getByLabel("Officer ID").fill("pilot");
   await page.keyboard.press("Escape");
   await button("Officer actions").click();

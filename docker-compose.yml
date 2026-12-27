@@ -4,7 +4,7 @@ services:
     environment: &database
       POSTGRES_DB: starrhealth
       POSTGRES_USER: starrhealth
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./backend/app/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -15,11 +15,20 @@ services:
       retries: 20
   api:
     build: ./backend
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - ./data/policies:/policies:ro
+    tmpfs:
+      - /tmp
     environment: &application
       <<: *database
       POSTGRES_HOST: db
+      APP_MODE: ${APP_MODE:-local}
+      ENABLE_CLAIM_CHAT: ${ENABLE_CLAIM_CHAT:-false}
+      GEMINI_MODEL:
+      GEMINI_KEY: ${GEMINI_KEY:-}
       ENABLE_EVAL:
       HOSPITAL_NETWORK_JSON:
       SOAP_ENDPOINT_URL:
@@ -46,6 +55,8 @@ services:
       api:
         condition: service_healthy
     read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     tmpfs:
       - /tmp
     healthcheck:
@@ -56,6 +67,9 @@ services:
     restart: unless-stopped
   worker:
     build: ./backend
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     command: ["python", "-m", "app.worker"]
     tmpfs:
       - /tmp
@@ -73,9 +87,7 @@ services:
     environment:
       <<: *application
       ENABLE_CLAUSE_LLM: ${ENABLE_CLAUSE_LLM:-false}
-      GEMINI_MODEL:
       GEMINI_TIMEOUT_SECONDS:
-      GEMINI_KEY: ${GEMINI_KEY:-}
     depends_on:
       api:
         condition: service_healthy

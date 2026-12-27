@@ -189,9 +189,20 @@ def reconcile(result: Extraction, policy: Policy) -> dict:
     total, difference = bill_totals(result)
     if difference:
         flags.append("total_mismatch")
+    hindi_review = [
+        page.page_number
+        for page in result.pages
+        if not page.duplicate_of and page.hindi and page.hindi.needs_review
+    ]
     supplemental = resolve_eligibility(result)
     review = bool(
-        supplemental["unresolved"] or conflicts or uncertain or missing or flags or total is None
+        hindi_review
+        or supplemental["unresolved"]
+        or conflicts
+        or uncertain
+        or missing
+        or flags
+        or total is None
     )
     report = dict(
         eligibility=supplemental,
@@ -200,6 +211,7 @@ def reconcile(result: Extraction, policy: Policy) -> dict:
         uncertain=uncertain,
         missing_required=missing,
         impossible_date_pages=impossible,
+        hindi_review_pages=hindi_review,
         billed_minus_lines=difference,
         requires_review=review,
     )

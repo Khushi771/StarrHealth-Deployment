@@ -149,3 +149,16 @@ class QueueTests(DatabaseTest):
         self.assertEqual(ready["started_at"], first["started_at"])
         self.assertGreater(ready["finished_at"], first["finished_at"])
         self.assertGreaterEqual(ready["turnaround_seconds"], ready["processing_seconds"])
+
+    async def test_page_words(self):
+        from unittest.mock import patch
+
+        with patch("app.api.queue.page_words", return_value=[]) as locate:
+            result = await self.http.get("A_1/pages/1/words")
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.headers["cache-control"], "no-store")
+            self.assertEqual(result.json(), [])
+            self.assertEqual((await self.http.get("A_1/pages/3/words")).status_code, 404)
+            locate.assert_awaited_once_with(png(), False)
+            await self.http.get("A_1/pages/1/words?hindi=true")
+            locate.assert_awaited_with(png(), True)

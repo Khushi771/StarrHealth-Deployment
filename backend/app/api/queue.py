@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from app.api.audit import OfficerConnection
 from app.db import claims, queue
 from app.schemas.queue import Assignment, Filters, QueueQuery
+from app.services.coordinates import page_words
 from app.services.documents import MAX_PAGES
 from app.services.review import preview
 
@@ -69,9 +70,28 @@ async def page(
 
 
 @router.patch("/{claim_id}/owner")
-async def assign(claim_id: str, choice: Assignment, conn: OfficerConnection):
+async def assign(claim_id: str, choice: Assignment, conn: OfficerConnection, request: Request):
+    actor = getattr(request.state, "officer", None)
+    if actor and choice.owner is not None and actor != choice.owner:
+        raise HTTPException(403, "Only self-assignment is allowed")
     if not await queue.assign(conn, claim_id, choice):
         if await claims.get_fingerprint(conn, claim_id) is None:
             raise HTTPException(404, "Unknown claim")
         raise HTTPException(409, "Owner changed. Refresh the claim before assigning it.")
     return {"claim_id": claim_id, "owner": choice.owner}
+
+
+@router.get("/{claim_id}/pages/{page_number}/words")
+async def words(
+    request: Request,
+    claim_id: str,
+    page_number: Annotated[int, Path(ge=1, le=MAX_PAGES)],
+    hindi: bool = False,
+):
+    image = await queue.page_image(request.app.state.pool, claim_id, page_number)
+    if image is None:
+        raise HTTPException(404, "Unknown claim or page")
+    lines = await page_words(image, hindi)
+    if lines is None:
+        raise HTTPException(503, "Word locations unavailable")
+    return lines

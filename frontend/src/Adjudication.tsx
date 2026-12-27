@@ -1,3 +1,4 @@
+import type { Select } from "./highlights";
 import { Info } from "lucide-react";
 import type { Detail } from "./ClaimDetail";
 import { money, label } from "./format";
@@ -72,7 +73,7 @@ export type Report = {
     billed_minus_lines?: Amount | null;
   };
 };
-type Select = (page: number) => void;
+
 const percent = new Intl.NumberFormat("en-IN", {
   style: "percent",
   maximumFractionDigits: 2,
@@ -156,7 +157,12 @@ function Alerts({ claim, select }: { claim: Detail; select: Select }) {
                 const text =
                   label(key) + " · " + e.value + " · " + label(e.source);
                 return e.page ? (
-                  <button key={key + i} onClick={() => select(e.page!)}>
+                  <button
+                    key={key + i}
+                    onClick={() =>
+                      select(e.page!, { field: key, value: e.value })
+                    }
+                  >
                     {text} · p. {e.page}
                   </button>
                 ) : (
@@ -314,7 +320,12 @@ export function Adjudication({
               className="charge fact"
               key={i}
               onToggle={(e) => {
-                if (e.currentTarget.open) select(line.page);
+                if (e.currentTarget.open)
+                  select(line.page, {
+                    field: "charge",
+                    description: line.description,
+                    value: line.billed,
+                  });
               }}
             >
               <summary>
@@ -327,7 +338,16 @@ export function Adjudication({
                   {money(line.deduction)}
                 </small>
               </summary>
-              <button className="source" onClick={() => select(line.page)}>
+              <button
+                className="source"
+                onClick={() =>
+                  select(line.page, {
+                    field: "charge",
+                    description: line.description,
+                    value: line.billed,
+                  })
+                }
+              >
                 View bill page {line.page}
               </button>
               <Breakdown order={a.deduction_order} lines={[line]} />
