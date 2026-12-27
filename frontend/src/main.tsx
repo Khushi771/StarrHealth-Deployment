@@ -153,10 +153,7 @@ function App() {
             <UserRound size={17} />
             {officer ? "Officer " + officer : "Claims officer"}
           </div>
-          {session.role === "demo" ? (
-          ) : (
-            session.user && <SignOut />
-          )}
+          {session.role !== "demo" && session.user && <SignOut />}
         </div>
       </header>
       {route === "#operations" ? (

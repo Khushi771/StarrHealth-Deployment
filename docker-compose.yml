@@ -1,96 +1,13 @@
 services:
-  db:
-    image: pgvector/pgvector:pg16
-    environment: &database
-      POSTGRES_DB: starrhealth
-      POSTGRES_USER: starrhealth
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./backend/app/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "starrhealth", "-d", "starrhealth"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-  api:
-    build: ./backend
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    volumes:
-      - ./data/policies:/policies:ro
-    tmpfs:
-      - /tmp
-    environment: &application
-      <<: *database
-      POSTGRES_HOST: db
-      APP_MODE: ${APP_MODE:-local}
-      ENABLE_CLAIM_CHAT: ${ENABLE_CLAIM_CHAT:-false}
-      GEMINI_MODEL:
-      GEMINI_KEY: ${GEMINI_KEY:-}
-      ENABLE_EVAL:
-      HOSPITAL_NETWORK_JSON:
-      SOAP_ENDPOINT_URL:
-      SOAP_TIMEOUT_SECONDS:
-      SOAP_MAX_ATTEMPTS:
-      SOAP_BACKOFF_SECONDS:
-      SOAP_USERNAME: ${SOAP_USERNAME:-}
-      SOAP_PASSWORD: ${SOAP_PASSWORD:-}
-    ports:
-      - "127.0.0.1:${API_PORT:-8000}:8000"
-    depends_on:
-      db:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-  frontend:
-    build: ./frontend
-    ports:
-      - "127.0.0.1:${WORKBENCH_PORT:-8080}:8080"
-    depends_on:
-      api:
-        condition: service_healthy
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs:
-      - /tmp
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8080/ && wget -qO /dev/null http://127.0.0.1:8080/health"]
-      interval: 5s
-      timeout: 5s
-      retries: 8
-    restart: unless-stopped
-  worker:
-    build: ./backend
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    command: ["python", "-m", "app.worker"]
-    tmpfs:
-      - /tmp
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "from time import time; from app.worker import HEARTBEAT, PROCESS_TIMEOUT_SECONDS; exit(0 if time() - HEARTBEAT.stat().st_mtime < PROCESS_TIMEOUT_SECONDS + 30 else 1)"
-      interval: 10s
-      timeout: 5s
-      retries: 3
-    volumes:
-      - ./data/policies:/policies:ro
+  workbench:
+    build: .
+    env_file: .env
     environment:
-      <<: *application
-      ENABLE_CLAUSE_LLM: ${ENABLE_CLAUSE_LLM:-false}
-      GEMINI_TIMEOUT_SECONDS:
-    depends_on:
-      api:
-        condition: service_healthy
-    restart: unless-stopped
+      PORT: 3000
+      CLAIM_DIR: /app/.claims
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - packets:/app/.claims
 volumes:
-  postgres_data:
+  packets:

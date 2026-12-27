@@ -1,8 +1,0 @@
-[
-  {"id":"rx","type":"prescription","heading":"Rx","text":"नाम: सीमा शर्मा\nबुखार और खाँसी\nजाँच की रिपोर्ट साथ लाएँ","terms":["fever","cough","report"]},
-  {"id":"stay","type":"discharge","heading":"Discharge summary","text":"नाम: मोहन दास\nभर्ती: १२ जनवरी २०२७\nछुट्टी: १४ जनवरी २०२७\nनिदान: डेंगू","terms":["dengue","january"],"fields":{"admission_date":"2027-01-12","discharge_date":"2027-01-14"}},
-  {"id":"bill","type":"bill","heading":"Final hospital bill","text":"नाम: रमा देवी\nकमरे का किराया  ₹३,०००\nजाँच  ₹५००\nकुल  ₹३,५००","terms":["room","total"],"fields":{"total_billed":3500}},
-  {"id":"mixed","type":"prescription","heading":"Rx","text":"नाम: रवि कुमार\nरिपोर्ट: CBC सामान्य\nसात दिन बाद फिर दिखाएँ","terms":["cbc","normal"]},
-  {"id":"eye","type":"discharge","heading":"Discharge summary","text":"नाम: आशा वर्मा\nनिदान: मोतियाबिंद\nदाईं आँख का ऑपरेशन\nभर्ती: 2027-02-05\nछुट्टी: 2027-02-05","terms":["cataract","right","eye"],"fields":{"admission_date":"2027-02-05","discharge_date":"2027-02-05"}},
-  {"id":"control","type":"prescription","heading":"Rx","text":"Name: Test Member\nReview after seven days","terms":[]}
-]

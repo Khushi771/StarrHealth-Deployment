@@ -1,0 +1,10 @@
+**
+!package*.json
+!server*.mjs
+!runtime/
+!runtime/*.mjs
+!frontend/
+!frontend/**
+frontend/dist/
+frontend/node_modules/
+frontend/.env*

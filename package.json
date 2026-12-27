@@ -9,24 +9,18 @@
     "dev": "npm run build && node server.mjs",
     "build": "npm --workspace=frontend run build",
     "start": "node server.mjs",
-    "lint": "./frontend/node_modules/.bin/tsc --noEmit -p frontend/tsconfig.json",
+    "lint": "npm --workspace=frontend exec -- tsc --noEmit",
     "test": "node --test runtime/*.test.mjs"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.89",
-    "@types/pg": "^8.23.1",
-    "dotenv": "^18.0.10",
-    "drizzle-kit": "^0.31.11",
-    "drizzle-orm": "^0.45.4",
     "express": "^5.1.0",
     "fast-xml-parser": "^5.12.2",
-    "firebase": "^13.5.1",
-    "firebase-admin": "^14.7.0",
     "ipaddr.js": "^2.5.0",
     "multer": "^2.0.2",
     "pdfjs-dist": "^5.4.624",
     "pg": "^8.23.1",
-    "sharp": "^0.34.5"
+    "sharp": "^0.35.6"
   },
   "engines": {
     "node": ">=22.13"
