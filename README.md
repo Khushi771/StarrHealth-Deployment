@@ -1,10 +1,21 @@
-# StarrHealth • Claims copilot
+# StarrHealth | Claims review copilot
 
 [Open the officer workbench](https://starrhealth-deployment.ai.studio/) · [Check service health](https://starrhealth-deployment.ai.studio/health) · [Inspect CLM001 JSON](https://starrhealth-deployment.ai.studio/api/eval/claims/CLM001) · [Changelog](CHANGELOG.md)
 
 Starr Health handles 40,000 claims per month. Officers read 10–40 pages per claim and turnaround averages four days. This hackathon prototype brings source documents, payment calculations, fraud alerts and officer review into one screen.
 
 **Synthetic data only.** The public workbench has no sign-in. Anyone with access can see uploaded documents and use demo actions. Use only the supplied synthetic pack or invented records. The sandbox does not pay real claims.
+
+## Quick start for judges
+
+| Goal | Where to start |
+|---|---|
+| Review a payment | [Open CLM001](https://starrhealth-deployment.ai.studio/#claim/CLM001) and compare each deduction with its source page |
+| Inspect fraud detection | [View a duplicate result](https://starrhealth-deployment.ai.studio/api/eval/claims/PUBLIC-27DEC-83T) with `duplicate_bill` |
+| Verify SOAP delivery | [Open the sandbox test claim](https://starrhealth-deployment.ai.studio/#claim/E2E-27DEC-9K42) and select **Audit trail** |
+| Run the automated hook | [Submit and poll a synthetic claim](#public-evaluation-api) |
+| Review the change request | [Compare six M7 cases](#m7--admission-date-rollout) |
+| Reproduce the build | [Run locally](#run-locally) |
 
 ## Three-minute walkthrough
 
@@ -14,6 +25,20 @@ Starr Health handles 40,000 claims per month. Officers read 10–40 pages per cl
 4. For a new synthetic claim, use **Upload claim**, enter its policy and network status, then choose **Assign to me**. Review the evidence before locking a decision. Submitting to the sandbox is a separate action. Use **Operations** to inspect review and turnaround metrics.
 
 ## Public evaluation API
+
+**Base URL** `https://starrhealth-deployment.ai.studio`
+
+| Method | Path | Expected response |
+|---|---|---|
+| GET | `/health` | HTTP 200 with service and storage status |
+| POST | `/api/eval/claims` | HTTP 202 with `status_url` |
+| GET | The returned `status_url` | HTTP 200 with `status` and `result` |
+
+To check an existing result without creating a claim, run
+
+```bash
+curl -fsS https://starrhealth-deployment.ai.studio/api/eval/claims/CLM001
+```
 
 The published service enables `ENABLE_EVAL=true`. POST JSON to `/api/eval/claims` with a unique claim ID, policy number, public file URLs and a Boolean network value. Each successful new submission adds a persistent demo record. Use direct, publicly reachable PDF, JPEG or PNG URLs.
 
@@ -42,7 +67,20 @@ jq -e '.status == "ready"' <<< "$result" >/dev/null
 
 HTTP 202 returns a relative `status_url`. Poll it for `queued`, `processing`, `ready` or `failed`. The result is null while pending. An identical replay returns the same URL. A changed payload under an existing ID returns 409. Invalid network types return 422 and unknown IDs return 404.
 
-Example ready response for the original CLM001
+### Interpreting results
+
+A status of `ready` means processing finished. The decision can still be `query` if evidence needs review. A query amount is provisional. The evaluation endpoint does not submit a decision to the SOAP sandbox.
+
+| Decision | Meaning |
+|---|---|
+| `approve` | Pay the full bill |
+| `partial` | Pay less than the billed total |
+| `reject` | No amount is payable |
+| `query` | An officer must resolve a question before payment |
+
+The original CLM001 and its duplicate have the same calculated amount. The original returns `partial` as shown below. The duplicate returns `query` because the bill already exists.
+
+#### Original CLM001 response
 
 ```json
 {
@@ -91,7 +129,7 @@ Open http://localhost:3000. A new local instance starts empty. The isolated Node
 | SQL_HOST, SQL_USER, SQL_PASSWORD, SQL_DB_NAME | Existing managed Cloud SQL installation with provisioned starr_packets and starr_summaries. All four together take precedence over DATABASE_URL. |
 | CLAIM_DIR, PORT | Local fallback .claims and HTTP port 3000. |
 
-Keep credentials outside Git. Use a dedicated test database. The container still calls external OCR and sandbox services during live processing.
+Firebase setup is unnecessary for this Node.js application. Keep credentials outside Git. Use a dedicated test database. The container still calls external OCR and sandbox services during live processing.
 
 ## How a claim moves through the system
 
@@ -129,6 +167,19 @@ Run `node --test runtime/m7.test.mjs`. Each pair compares 31 December 2026 and 1
 | Smart age 61, same day, outside network | partial ₹45,000 | partial ₹37,500 |
 | Senior, overnight, outside network | partial ₹40,000 | partial ₹35,000 |
 | Senior, same day, outside network | partial ₹40,000 | partial ₹35,000 |
+
+## Verification record
+
+| Check | Observed result |
+|---|---|
+| Clean install, TypeScript checks and production build | Passed |
+| Node test suite | 21 passed, including six paired M7 scenarios |
+| Docker image smoke test | Homepage, health check and queue API returned HTTP 200 |
+| Public evaluation hook | Five JPEG URLs accepted, processing reached `ready`, duplicate flagged |
+| SOAP sandbox | One recorded write and two successful status checks for ₹29,900 |
+| PostgreSQL migration | All 61 packets present at migration time retained their original checksums |
+
+These checks cover different stages of the submission. The queue changes as people add test claims. The labelled evaluation below uses a fixed sample so that later demo uploads do not affect its scores.
 
 ## Evaluation and limitations
 
