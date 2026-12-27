@@ -38,8 +38,10 @@ export const PLANS = {
 export const CLAUSE_TEXT = {
   "2.1":
     "Eligible inpatient hospitalization expenses include room rent, nursing, doctor and surgeon fees, OT charges, medicines, implants, consumables, and diagnostics up to the sum insured.",
+  "3.1":
+    "Expenses for any illness contracted within 30 days of the first policy start date are not payable. This does not apply to accidents.",
   "3.2":
-    "A waiting period of 24 months applies to cataract, inguinal hernia, knee replacement, hysterectomy, and kidney stones from policy inception.",
+    "Treatment of cataract, inguinal hernia, knee replacement, hysterectomy and kidney stones is payable only after 24 months of continuous coverage from the first policy start date.",
   "4.1":
     "Room rent is capped at the plan daily limit (normal or ICU). When actual room rent exceeds the limit, associated nursing, doctor, surgeon, anaesthetist, and OT charges are deducted proportionately.",
   "4.3":
@@ -47,7 +49,7 @@ export const CLAUSE_TEXT = {
   "5.1":
     "Non-payable items including admission kit, toiletries, attendant charges, documentation charges, gloves, diet charges for attendant, telephone charges, and cosmetic charges are excluded.",
   "5.2":
-    "Cosmetic treatment, self-inflicted injury, and treatment outside India are excluded unless specifically endorsed.",
+    "Cosmetic treatment, self-inflicted injury and treatment outside India are excluded.",
   "6.1":
     "Co-pay percentage stated in the policy schedule applies to the admissible claim amount after exclusions, proportionate deductions, and sub-limits.",
   "7.1":
@@ -73,11 +75,208 @@ const NON_PAYABLE_TERMS = [
   "cosmetic charges",
 ];
 
+const SPECIFIC_WAITING_CONDITIONS = [
+  { label: "cataract", pattern: /\b(cataract|phaco(?:emulsification)?)\b/i },
+  { label: "inguinal hernia", pattern: /\binguinal\s+hernia\b/i },
+  {
+    label: "knee replacement",
+    pattern: /\b(knee\s+replacement|total\s+knee\s+arthroplasty|tkr)\b/i,
+  },
+  { label: "hysterectomy", pattern: /\bhysterectomy\b/i },
+  {
+    label: "kidney stones",
+    pattern:
+      /\b(kidney\s+stones?|nephrolithiasis|renal\s+calcul\w*|urolithiasis|lithotripsy|eswl)\b/i,
+  },
+];
+
+const CLAUSE_52_TEXT_PATTERNS = [
+  {
+    field: "cosmetic_treatment",
+    label: "Cosmetic treatment",
+    pattern:
+      /\b(cosmetic\s+(?:surgery|treatment|procedure)|rhinoplasty|liposuction|botox|blepharoplasty|facelift|breast\s+augmentation)\b/i,
+  },
+  {
+    field: "self_inflicted",
+    label: "Self-inflicted injury",
+    pattern: /\b(self[- ]inflicted|intentional\s+self[- ]harm|suicide\s+attempt)\b/i,
+  },
+];
+
 const PRORATED_CATEGORIES = new Set(["nursing", "doctor", "surgeon", "anaesthetist", "ot"]);
 const DEDUCTION_ORDER = ["excluded", "prorated", "sub_limit", "copay", "annual_limit"];
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function round2(n) {
   return Math.round(n * 100) / 100;
+}
+
+function parseIsoDate(raw) {
+  if (typeof raw !== "string" || !ISO_DATE.test(raw)) return null;
+  const [y, m, d] = raw.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() !== m - 1 ||
+    dt.getUTCDate() !== d
+  )
+    return null;
+  return dt;
+}
+
+function addMonthsUtc(dt, months) {
+  const y = dt.getUTCFullYear();
+  const m = dt.getUTCMonth() + months;
+  const d = dt.getUTCDate();
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(d, lastDay)));
+}
+
+function formatIsoUtc(dt) {
+  return dt.toISOString().slice(0, 10);
+}
+
+function daysBetweenUtc(start, end) {
+  return Math.round((end.getTime() - start.getTime()) / 86_400_000);
+}
+
+function getEligibilityFacts(extraction, field) {
+  return (extraction.pages || [])
+    .flatMap((p) => (p.duplicate_of ? [] : p.eligibility || []))
+    .filter(
+      (f) =>
+        f &&
+        f.field === field &&
+        f.value != null &&
+        String(f.value).trim() !== "",
+    );
+}
+
+function getBoolFactState(extraction, field) {
+  const vals = new Set(
+    getEligibilityFacts(extraction, field).map((f) =>
+      String(f.value).trim().toLowerCase(),
+    ),
+  );
+  if (vals.has("true") && vals.has("false")) return "conflict";
+  if (vals.has("true")) return "true";
+  if (vals.has("false")) return "false";
+  return null;
+}
+
+function matchesUnnegated(text, pattern) {
+  const m = pattern.exec(text);
+  if (!m) return false;
+  const prefix = text.slice(Math.max(0, m.index - 24), m.index).toLowerCase();
+  if (/\b(?:no|not|non[- ]?|without|ruled out|denies|negative for)\s*$/.test(prefix))
+    return false;
+  return true;
+}
+
+function evaluateEligibility(extraction, policy) {
+  const clinicalText = `${extraction.diagnosis || ""} ${extraction.procedure || ""}`.trim();
+  const reviewNotes = [];
+  const findings = [];
+
+  // Clause 5.2: Whole-claim treatment exclusions.
+  const clause52Facts = [
+    { field: "cosmetic_treatment", label: "Cosmetic treatment" },
+    { field: "self_inflicted", label: "Self-inflicted injury" },
+    { field: "outside_india", label: "Treatment outside India" },
+  ];
+  for (const { field, label } of clause52Facts) {
+    const state = getBoolFactState(extraction, field);
+    if (state === "conflict") {
+      reviewNotes.push(`Conflicting evidence for ${label.toLowerCase()} (Clause 5.2).`);
+      continue;
+    }
+    if (state === "true") {
+      const fact = getEligibilityFacts(extraction, field).find(
+        (f) => String(f.value).trim().toLowerCase() === "true",
+      );
+      return {
+        exclusion: {
+          clause: "5.2",
+          reason: `${label} is excluded under Clause 5.2.`,
+          quote: fact?.quote || label,
+          observation: `${label} confirmed on source document`,
+        },
+        reviewNotes,
+        findings,
+      };
+    }
+  }
+  for (const { field, label, pattern } of CLAUSE_52_TEXT_PATTERNS) {
+    if (getBoolFactState(extraction, field) === "false") continue;
+    if (matchesUnnegated(clinicalText, pattern)) {
+      return {
+        exclusion: {
+          clause: "5.2",
+          reason: `${label} is excluded under Clause 5.2.`,
+          quote: clinicalText.slice(0, 120),
+          observation: `${label} identified in diagnosis/procedure`,
+        },
+        reviewNotes,
+        findings,
+      };
+    }
+  }
+
+  // Coverage start date: prefer explicit uninterrupted coverage start, else policy inception.
+  const continuousFact = getEligibilityFacts(extraction, "continuous_from")[0];
+  const continuousStart = parseIsoDate(continuousFact?.value);
+  const policyStartRaw = policy.first_policy_start_date ?? policy.inception_date;
+  const startDate = continuousStart ?? parseIsoDate(policyStartRaw);
+  const startLabel = startDate ? formatIsoUtc(startDate) : null;
+  const admissionDate = parseIsoDate(extraction.admission_date);
+
+  if (startDate && admissionDate) {
+    // Clause 3.1: 30-day initial waiting period (waived for accidents).
+    const accidentState = getBoolFactState(extraction, "accident");
+    if (accidentState === "conflict") {
+      reviewNotes.push("Conflicting accident evidence for Clause 3.1 waiting period.");
+    } else if (accidentState !== "true") {
+      const onsetFact = getEligibilityFacts(extraction, "illness_onset")[0];
+      const illnessDate = parseIsoDate(onsetFact?.value) ?? admissionDate;
+      const elapsedDays = daysBetweenUtc(startDate, illnessDate);
+      if (elapsedDays >= 0 && elapsedDays < 30) {
+        return {
+          exclusion: {
+            clause: "3.1",
+            reason: `Illness occurred ${elapsedDays} day${elapsedDays === 1 ? "" : "s"} after continuous coverage start (${startLabel}), within the 30-day initial waiting period under Clause 3.1.`,
+            quote: onsetFact?.quote || `Coverage start ${startLabel}`,
+            observation: `Initial waiting period not completed (${elapsedDays}/30 days)`,
+          },
+          reviewNotes,
+          findings,
+        };
+      }
+    }
+
+    // Clause 3.2: 24-month specific waiting period (applies to inpatient and day-care).
+    const matchedCondition = SPECIFIC_WAITING_CONDITIONS.find(({ pattern }) =>
+      pattern.test(clinicalText),
+    );
+    if (matchedCondition) {
+      const eligibleDate = addMonthsUtc(startDate, 24);
+      if (admissionDate < eligibleDate) {
+        const eligibleLabel = formatIsoUtc(eligibleDate);
+        return {
+          exclusion: {
+            clause: "3.2",
+            reason: `${matchedCondition.label[0].toUpperCase()}${matchedCondition.label.slice(1)} is within the 24-month specific waiting period from ${startLabel} (eligible from ${eligibleLabel}) under Clause 3.2.`,
+            quote: `24-month waiting period from ${startLabel}`,
+            observation: `${matchedCondition.label} admitted ${formatIsoUtc(admissionDate)}, before ${eligibleLabel}`,
+          },
+          reviewNotes,
+          findings,
+        };
+      }
+    }
+  }
+
+  return { exclusion: null, reviewNotes, findings };
 }
 
 export function isNonPayable(line) {
@@ -96,6 +295,9 @@ export function adjudicateClaim(extraction, policy, network, fraudFlags = []) {
   const daycare = extraction.pages?.some(p => p.document_type === "discharge" && /day[ -]care/i.test(p.stay_label || ""));
   const claimType = m7 && (daycare || admissionDate === dischargeDate) ? "daycare" : "inpatient";
   if (!m7) network = true;
+
+  const eligibilityCheck = evaluateEligibility(extraction, policy);
+  const wholeClaimExclusion = eligibilityCheck.exclusion;
 
   const pageWithRoom = extraction.pages?.find((p) => p.daily_room_rent != null);
   const dailyRoomRent = Number(pageWithRoom?.daily_room_rent ?? 0);
@@ -129,8 +331,9 @@ export function adjudicateClaim(extraction, policy, network, fraudFlags = []) {
   const lineClauses = {};
   const usedClauses = new Set(["2.1", "6.1"]);
   if (claimType === "daycare") usedClauses.add("7.1");
-  if (roomFactor < 1) usedClauses.add("4.1");
-  if (cataractCap != null) usedClauses.add("4.3");
+  if (wholeClaimExclusion) usedClauses.add(wholeClaimExclusion.clause);
+  if (!wholeClaimExclusion && roomFactor < 1) usedClauses.add("4.1");
+  if (!wholeClaimExclusion && cataractCap != null) usedClauses.add("4.3");
 
   const lines = (extraction.lines || []).map((line, i) => {
     const billed = Number(line.amount ?? 0);
@@ -142,7 +345,11 @@ export function adjudicateClaim(extraction, policy, network, fraudFlags = []) {
     const reasons = [];
     const clauses = [];
 
-    if (isNonPayable(line)) {
+    if (wholeClaimExclusion) {
+      excluded = billed;
+      reasons.push(wholeClaimExclusion.reason);
+      clauses.push(wholeClaimExclusion.clause);
+    } else if (isNonPayable(line)) {
       excluded = billed;
       reasons.push("Non-payable item excluded per Clause 5.1.");
       clauses.push("5.1");
@@ -223,25 +430,33 @@ export function adjudicateClaim(extraction, policy, network, fraudFlags = []) {
   const totalPayable = round2(lines.reduce((s, l) => s + Number(l.payable), 0));
   const totalBilled = Number(extraction.total_billed ?? 0);
   const lineTotal = round2(lines.reduce((s, l) => s + Number(l.billed), 0));
-  const review = [];
-  if (network == null) review.push("Confirm hospital network status before payment.");
+  const review = [...eligibilityCheck.reviewNotes];
+  if (network == null && !wholeClaimExclusion)
+    review.push("Confirm hospital network status before payment.");
   if (fraudFlags.length > 0) review.push("Investigate recorded fraud signals.");
-  if (Math.abs(totalBilled - lineTotal) > 1) review.push("Verify mismatch between printed bill and line items.");
+  if (Math.abs(totalBilled - lineTotal) > 1)
+    review.push("Verify mismatch between printed bill and line items.");
 
   let decision = "approve";
-  let reason = "All billed items are admissible within policy limits.";
-  if (network == null) {
+  let reason = `${claimType} — All billed items are admissible within policy limits.`;
+  if (eligibilityCheck.reviewNotes.length > 0) {
     decision = "query";
-    reason = "Hospital network status is unknown. Confirm in-network or out-of-network status to finalize co-pay.";
+    reason = `${claimType} — ${eligibilityCheck.reviewNotes.join(" ")}`;
+  } else if (network == null && !wholeClaimExclusion) {
+    decision = "query";
+    reason = `${claimType} — Hospital network status is unknown. Confirm in-network or out-of-network status to finalize co-pay.`;
   } else if (fraudFlags.length > 0) {
     decision = "query";
-    reason = "Claim flagged for manual investigation prior to approval.";
+    reason = `${claimType} — Claim flagged for manual investigation prior to approval.`;
+  } else if (wholeClaimExclusion) {
+    decision = "reject";
+    reason = `${claimType} — ${wholeClaimExclusion.reason}`;
   } else if (totalPayable === 0 && lineTotal > 0) {
     decision = "reject";
-    reason = "No payable amount remains after exclusions and policy limits.";
+    reason = `${claimType} — No payable amount remains after exclusions and policy limits.`;
   } else if (totalPayable < lineTotal) {
     decision = "partial";
-    reason = `Provisional payable amount after ${
+    reason = `${claimType} — Provisional payable amount after ${
       [
         lines.some((l) => Number(l.excluded) > 0) && "exclusions",
         lines.some((l) => Number(l.prorated) > 0) && "room-rent proration",
@@ -260,7 +475,7 @@ export function adjudicateClaim(extraction, policy, network, fraudFlags = []) {
   if (network === false) {
     assumptions.push("Hospital treated as out-of-network (+15% co-pay, total capped at 30%).");
   }
-  if (network == null) {
+  if (network == null && !wholeClaimExclusion) {
     assumptions.push("Network status pending confirmation against Starr hospital directory.");
   }
 
@@ -268,6 +483,29 @@ export function adjudicateClaim(extraction, policy, network, fraudFlags = []) {
   for (const id of usedClauses) {
     if (CLAUSE_TEXT[id]) clauses[id] = CLAUSE_TEXT[id];
   }
+
+  const findings = wholeClaimExclusion
+    ? [
+        {
+          source_page: 1,
+          observation: wholeClaimExclusion.observation,
+          status: "verified",
+          clause: wholeClaimExclusion.clause,
+          quote: wholeClaimExclusion.quote,
+          interpretation: wholeClaimExclusion.reason,
+        },
+      ]
+    : lines
+        .filter((l) => Number(l.excluded) > 0)
+        .slice(0, 2)
+        .map((l) => ({
+          source_page: l.page,
+          observation: `${l.description} (₹${Number(l.billed).toLocaleString("en-IN")})`,
+          status: "verified",
+          clause: "5.1",
+          quote: "Non-payable items",
+          interpretation: "Potential non-payable item excluded from admissibility.",
+        }));
 
   return {
     lineTotal: lineTotal.toFixed(2),
@@ -277,7 +515,7 @@ export function adjudicateClaim(extraction, policy, network, fraudFlags = []) {
       claim_type: claimType,
       network,
       decision,
-      payable_amount: network == null ? null : totalPayable.toFixed(2),
+      payable_amount: network == null && !wholeClaimExclusion ? null : totalPayable.toFixed(2),
       reason,
       room_factor: roomFactor.toFixed(4),
       base_copay_rate: baseCopay.toFixed(2),
@@ -297,18 +535,8 @@ export function adjudicateClaim(extraction, policy, network, fraudFlags = []) {
       clauses,
       line_clauses: lineClauses,
       amendment: AMENDMENT_M7,
-      findings: lines
-        .filter((l) => Number(l.excluded) > 0)
-        .slice(0, 2)
-        .map((l) => ({
-          source_page: l.page,
-          observation: `${l.description} (₹${Number(l.billed).toLocaleString("en-IN")})`,
-          status: "verified",
-          clause: "5.1",
-          quote: "Non-payable items",
-          interpretation: "Potential non-payable item excluded from admissibility.",
-        })),
-      requires_review: false,
+      findings,
+      requires_review: eligibilityCheck.reviewNotes.length > 0,
     },
   };
 }
