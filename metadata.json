@@ -1,0 +1,5 @@
+{
+  "name": "Starr Health",
+  "description": "Claims adjudication workbench for Starr Health officers with document review, policy rules, fraud alerts, audit trail, and operations metrics.",
+  "requestFramePermissions": []
+}
