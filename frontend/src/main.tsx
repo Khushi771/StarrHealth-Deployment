@@ -154,7 +154,6 @@ function App() {
             {officer ? "Officer " + officer : "Claims officer"}
           </div>
           {session.role === "demo" ? (
-            <strong>Public demo · Synthetic data only</strong>
           ) : (
             session.user && <SignOut />
           )}
