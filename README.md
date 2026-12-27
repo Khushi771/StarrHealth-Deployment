@@ -197,8 +197,6 @@ CLM001 illustrates a label discrepancy. The gold decision is approve despite a â
 
 ## Five-officer pilot and India residency
 
-The demo runs on Google AI Studio Starter Tier with Cloud SQL in Singapore. **It does not meet India-only residency requirements.** Do not use real records here.
-
 1. Before a pilot, map current review time, query causes, fraud escalation and SOAP failure paths with claims, medical, security and operations leads. Obtain signed-off examples for each plan and date boundary.
 2. Deploy inside approved Indian infrastructure. Keep document storage, database, backups, model inference, queues, logs and monitoring in India. Block unapproved egress. Replace demo identity with SSO and role checks. Require encryption, retention limits, access reviews and tamper-resistant audit storage.
 3. Run five officers in shadow mode for two weeks with no core writes. Compare against independent human reviews. Track median turnaround against four days, p95 processing time, exact payable and decision accuracy, false fraud alerts, overrides and cost per claim.
