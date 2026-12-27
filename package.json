@@ -9,13 +9,20 @@
     "dev": "npm run build && node server.mjs",
     "build": "npm --workspace=frontend run build",
     "start": "node server.mjs",
-    "lint": "./frontend/node_modules/.bin/tsc --noEmit -p frontend/tsconfig.json"
+    "lint": "./frontend/node_modules/.bin/tsc --noEmit -p frontend/tsconfig.json",
+    "test": "node --test runtime/*.test.mjs"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^0.1.89",
     "express": "^5.1.0",
-    "multer": "^2.0.2"
+    "fast-xml-parser": "^5.12.2",
+    "ipaddr.js": "^2.5.0",
+    "multer": "^2.0.2",
+    "pdfjs-dist": "^5.4.624",
+    "pg": "^8.23.1",
+    "sharp": "^0.34.5"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   }
 }

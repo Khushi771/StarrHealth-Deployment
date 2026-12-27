@@ -1,4 +1,46 @@
-# StarrHealth
+# StarrHealth deployment
+
+## Node.js workbench for synthetic data
+
+Use Node 22.13+ with native npm dependencies enabled. Run from the root.
+The React build, Express API and serial job queue share one process and PORT.
+No Docker daemon, Python process, external queue or always-on worker is required.
+
+```sh
+npm ci
+npm test
+npm run build
+npm start
+```
+
+Set server environment variables before startup. Local development can use
+`node --env-file=.env server.mjs` after building. Never commit credentials.
+
+- Set GEMINI_API_KEY or GEMINI_KEY for OCR. GEMINI_MODEL defaults to gemini-3.1-flash-lite.
+- Set SOAP_USERNAME and SOAP_PASSWORD for the supplied synthetic sandbox.
+  The adapter only permits the Starr sandbox endpoint.
+- Set ENABLE_EVAL=true to expose POST /api/eval/claims and poll the returned
+  status_url. Send claim_id, policy_number, network (boolean) and files (public
+  HTTP/S URLs). Upload and URL intake share a 12 MiB packet and 40-page limit.
+- Set DATABASE_URL to a private PostgreSQL connection with permission to
+  create starr_packets. Cloud Run requires this setting. Local runs without it
+  use atomic files in CLAIM_DIR (default .claims). Use a single instance.
+  Claims, documents, revisions, audit events and core receipts persist together.
+  The process caches claims in memory. Keep this demo small.
+- Use only an eligible unbilled Starter Tier project and free Gemini quota.
+  If PostgreSQL, server secrets or the required Node version are unavailable,
+  stop before enabling billing. This project's cloud deployment is unverified.
+  After idle scale-down, polling wakes the service and startup resumes saved work.
+  A submission with an uncertain outcome is checked before any further action.
+  Reconciliation never sends a decision.
+
+The public demo has no login. Anyone with access can view uploads, use quota
+and submit sandbox decisions. Never upload real records. Start with an empty
+queue and upload synthetic files. The Node deployment retains the JavaScript
+rules and local chat. The Python stack below is separate.
+
+## Original Python deployment documentation
+
 
 The claims workbench combines a React frontend, FastAPI, an asynchronous
 worker and PostgreSQL with pgvector. See the [implementation plan](implementation_plan.md)

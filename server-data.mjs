@@ -92,21 +92,11 @@ export function adjudicateClaim(extraction, policy, network, fraudFlags = []) {
   const plan = PLANS[planKey] || PLANS.FAMILY;
   const sumInsured = Number(policy.sum_insured ?? plan.annualLimit);
   const availableAnnual = Number(policy.remaining_annual_limit ?? sumInsured);
-  const stayHours = Number(
-    extraction.pages
-      ?.flatMap((p) => p.eligibility || [])
-      .find((f) => f.field === "stay_hours")?.value ?? 0,
-  );
-  const admissionDate = extraction.admission_date;
-  const dischargeDate = extraction.discharge_date;
-  let claimType = "inpatient";
-  if (
-    extraction.pages?.some((p) => /day.?care/i.test(String(p.stay_label || ""))) ||
-    (stayHours > 0 && stayHours < 24) ||
-    (admissionDate && dischargeDate && admissionDate === dischargeDate)
-  ) {
-    claimType = "daycare";
-  }
+  const {admission_date: admissionDate, discharge_date: dischargeDate} = extraction;
+  const m7 = Boolean(admissionDate && admissionDate >= "2027-01-01");
+  const daycare = extraction.pages?.some(p => p.document_type === "discharge" && /day[ -]care/i.test(p.stay_label || ""));
+  const claimType = m7 && (daycare || admissionDate === dischargeDate) ? "daycare" : "inpatient";
+  if (!m7) network = true;
 
   const pageWithRoom = extraction.pages?.find((p) => p.daily_room_rent != null);
   const dailyRoomRent = Number(pageWithRoom?.daily_room_rent ?? 0);
@@ -122,7 +112,7 @@ export function adjudicateClaim(extraction, policy, network, fraudFlags = []) {
       ? 1
       : round2(dailyLimit / dailyRoomRent);
 
-  const baseCopay = plan.copay;
+  const baseCopay = planKey === "SMART" && (policy.age ?? extraction.age) < 61 ? 0 : plan.copay;
   const networkCopay = network === false ? 0.15 : 0;
   const copayRate = Math.min(0.3, round2(baseCopay + networkCopay));
 
