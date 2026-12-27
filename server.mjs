@@ -47,13 +47,16 @@ const upload = multer({
 });
 
 const core = new Core();
-const { claims, save, kind } = await openStore();
+const { claims, save, kind, ensureLoaded } = await openStore();
 const worker = jobs({ claims, save, core, addEvent });
-for (const c of claims.values()) {
-  if (["processing", "queued"].includes(c.status)) worker.process(c);
-  if (["processing", "queued"].includes(c.submission?.state))
-    worker.submit(c, c.submission.sendRequested);
+function resumePending() {
+  for (const c of claims.values()) {
+    if (["processing", "queued"].includes(c.status)) worker.process(c);
+    if (["processing", "queued"].includes(c.submission?.state))
+      worker.submit(c, c.submission.sendRequested);
+  }
 }
+if (kind === "local") resumePending();
 const VALID_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 function round2(n) {
@@ -202,9 +205,16 @@ function percentile(values, p) {
   return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
 }
 
-app.use("/api", (req, res, next) => {
+app.use("/api", async (req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
-  next();
+  if (req.path === "/session") return next();
+  try {
+    await ensureLoaded(resumePending);
+    next();
+  } catch (error) {
+    console.error("Failed to initialize claim store:", error);
+    res.status(500).json({ detail: "Database query failed. Please try again later." });
+  }
 });
 
 app.get("/health", (_req, res) => {

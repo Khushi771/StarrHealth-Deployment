@@ -11,6 +11,10 @@ test("evaluation HTTP contract, idempotency and restart", async (t) => {
   process.env.PORT = "0";
   process.env.CLAIM_DIR = await mkdtemp(tmpdir() + "/starr-http-");
   delete process.env.DATABASE_URL;
+  delete process.env.SQL_HOST;
+  delete process.env.SQL_USER;
+  delete process.env.SQL_PASSWORD;
+  delete process.env.SQL_DB_NAME;
   delete process.env.K_SERVICE;
   Object.assign(process.env, {
     ENABLE_EVAL: "true",
