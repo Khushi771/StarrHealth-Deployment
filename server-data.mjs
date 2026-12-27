@@ -1,5 +1,6 @@
 // Deterministic adjudication and policy references.
 
+export const RULES_VERSION_2026 = "starr-2026";
 export const RULES_VERSION = "starr-2027-01";
 
 export const PLANS = {
@@ -292,6 +293,7 @@ export function adjudicateClaim(extraction, policy, network, fraudFlags = []) {
   const availableAnnual = Number(policy.remaining_annual_limit ?? sumInsured);
   const {admission_date: admissionDate, discharge_date: dischargeDate} = extraction;
   const m7 = Boolean(admissionDate && admissionDate >= "2027-01-01");
+  const rulesVersion = m7 ? RULES_VERSION : RULES_VERSION_2026;
   const daycare = extraction.pages?.some(p => p.document_type === "discharge" && /day[ -]care/i.test(p.stay_label || ""));
   const claimType = m7 && (daycare || admissionDate === dischargeDate) ? "daycare" : "inpatient";
   if (!m7) network = true;
@@ -510,7 +512,7 @@ export function adjudicateClaim(extraction, policy, network, fraudFlags = []) {
   return {
     lineTotal: lineTotal.toFixed(2),
     adjudication: {
-      version: RULES_VERSION,
+      version: rulesVersion,
       plan: planKey,
       claim_type: claimType,
       network,
@@ -531,10 +533,10 @@ export function adjudicateClaim(extraction, policy, network, fraudFlags = []) {
       filename: plan.filename,
       page: 1,
       wording_sha256: plan.sha256,
-      rules_version: RULES_VERSION,
+      rules_version: rulesVersion,
       clauses,
       line_clauses: lineClauses,
-      amendment: AMENDMENT_M7,
+      amendment: m7 ? AMENDMENT_M7 : null,
       findings,
       requires_review: eligibilityCheck.reviewNotes.length > 0,
     },

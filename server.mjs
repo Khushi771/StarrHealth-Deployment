@@ -355,6 +355,7 @@ app.patch("/api/claims/:claim_id/network", async (req, res) => {
     after_state: {
       revision: c.revision,
       network,
+      rules_version: priced.adjudication.version,
       payable_amount: priced.adjudication.payable_amount,
     },
   });
@@ -493,6 +494,9 @@ app.post("/api/claims/:claim_id/review", async (req, res) => {
     after_state: {
       revision: c.revision,
       action: body.action,
+      ...(c.result?.adjudication?.version
+        ? { rules_version: c.result.adjudication.version }
+        : {}),
       ...(record.decision
         ? { decision: record.decision, payable_amount: record.payable_amount }
         : {}),

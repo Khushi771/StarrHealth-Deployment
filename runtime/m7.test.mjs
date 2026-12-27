@@ -18,7 +18,7 @@ for (const [plan, age, network, stay, before, after] of cases) {
       const date = modern ? "2027-01-01" : "2026-12-31";
       const next = modern ? "2027-01-02" : "2027-01-01";
       const marked = stay === "marked";
-      const { adjudication: result } = adjudicateClaim({
+      const { adjudication: result, policy_evidence: evidence } = adjudicateClaim({
         admission_date: date,
         discharge_date: stay === "same" ? date : next,
         diagnosis: "Dialysis",
@@ -29,6 +29,10 @@ for (const [plan, age, network, stay, before, after] of cases) {
         lines: [{ description: "Doctor fee", category: "doctor", amount: 50000 }],
       }, { plan, age, sum_insured: 300000 }, network);
       const expected = modern ? after : before;
+      const expectedVersion = modern ? "starr-2027-01" : "starr-2026";
+      assert.equal(result.version, expectedVersion);
+      assert.equal(evidence.rules_version, expectedVersion);
+      assert.equal(Boolean(evidence.amendment), modern);
       assert.equal(result.claim_type, modern && stay !== "overnight" ? "daycare" : "inpatient");
       assert.equal(Number(result.payable_amount), expected);
       assert.equal(result.decision, expected === 50000 ? "approve" : "partial");

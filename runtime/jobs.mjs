@@ -57,6 +57,17 @@ export function jobs({
       actor_type: "system",
       actor_id: "worker",
       reason: c.error || c.result.adjudication.reason,
+      ...(!c.error && c.result?.adjudication
+        ? {
+            after_state: {
+              revision: c.revision,
+              rules_version: c.result.adjudication.version,
+              claim_type: c.result.adjudication.claim_type,
+              decision: c.result.adjudication.decision,
+              payable_amount: c.result.adjudication.payable_amount,
+            },
+          }
+        : {}),
     });
     await save(c);
   }
