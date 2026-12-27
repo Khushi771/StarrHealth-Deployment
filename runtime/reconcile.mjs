@@ -64,7 +64,8 @@ function duplicates(c, others, pages) {
     keys.push({ digest, identity, page: p.page_number });
     for (const prior of others) {
       if (prior === c || prior.claim_id === c.claim_id) continue;
-      const hit = prior.result?.billKeys?.find(
+      const priorKeys = prior.result?.billKeys ?? prior.bill_keys;
+      const hit = priorKeys?.find(
         (k) =>
           (digest && k.digest === digest) ||
           (identity && identity === k.identity),

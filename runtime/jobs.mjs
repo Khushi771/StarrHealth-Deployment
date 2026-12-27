@@ -2,7 +2,14 @@ import { extract } from "./gemini.mjs";
 import { reconcile } from "./reconcile.mjs";
 import { mismatch } from "./soap.mjs";
 
-export function jobs({ claims, save, core, addEvent, read = extract }) {
+export function jobs({
+  claims,
+  save,
+  core,
+  addEvent,
+  getDuplicateCandidates,
+  read = extract,
+}) {
   let tail = Promise.resolve();
   function queue(c, work) {
     tail = tail
@@ -30,7 +37,10 @@ export function jobs({ claims, save, core, addEvent, read = extract }) {
         await save(c);
       }
       const policy = await core.policy(c.policy_number);
-      c.result = reconcile(c, c.packet, policy, claims);
+      const candidates = getDuplicateCandidates
+        ? await getDuplicateCandidates()
+        : claims;
+      c.result = reconcile(c, c.packet, policy, candidates);
       c.revisions.set(c.revision, structuredClone(c.result));
       c.saved_steps.push("policy");
       c.status = "ready";

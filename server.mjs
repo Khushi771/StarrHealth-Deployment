@@ -47,102 +47,30 @@ const upload = multer({
 });
 
 const core = new Core();
-const { claims, save, kind, ensureLoaded } = await openStore();
-const worker = jobs({ claims, save, core, addEvent });
-function resumePending() {
-  for (const c of claims.values()) {
+const store = await openStore();
+const { save, kind, ensureLoaded } = store;
+const worker = jobs({
+  claims: store.claims,
+  save,
+  core,
+  addEvent,
+  getDuplicateCandidates: () => store.getBillKeys(),
+});
+async function resumePending() {
+  const pending = await store.getPendingJobs();
+  for (const row of pending) {
+    const c = await store.getClaim(row.claim_id);
+    if (!c) continue;
     if (["processing", "queued"].includes(c.status)) worker.process(c);
     if (["processing", "queued"].includes(c.submission?.state))
       worker.submit(c, c.submission.sendRequested);
   }
 }
-if (kind === "local") resumePending();
+if (kind === "local") await resumePending();
 const VALID_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 function round2(n) {
   return Math.round(n * 100) / 100;
-}
-
-function summarize(c) {
-  const r = c.result;
-  const review = r?.review;
-  const adj = r?.adjudication;
-  const fraudFlags = r?.fraud_flags ?? [];
-  let reviewStatus = "pending";
-  if (c.status === "failed") reviewStatus = "failed";
-  else if (c.status !== "ready") reviewStatus = "pending";
-  else if (review?.action === "approve") reviewStatus = "approved";
-  else if (review?.action === "override") reviewStatus = "overridden";
-  else if (review?.action === "request_evidence")
-    reviewStatus = "evidence_requested";
-  else if (
-    !adj?.decision ||
-    adj.decision === "query" ||
-    r?.reconciliation?.requires_review ||
-    r?.policy_evidence?.requires_review ||
-    fraudFlags.length > 0
-  ) {
-    reviewStatus = "needs_review";
-  } else {
-    reviewStatus = "awaiting_approval";
-  }
-
-  const createdMs = new Date(c.created_at).getTime();
-  const startedMs = c.started_at ? new Date(c.started_at).getTime() : null;
-  const finishedMs = c.finished_at ? new Date(c.finished_at).getTime() : null;
-  const reviewedMs = review?.reviewed_at
-    ? new Date(review.reviewed_at).getTime()
-    : null;
-
-  return {
-    claim_id: c.claim_id,
-    revision: c.revision,
-    policy_number: c.policy_number,
-    owner: c.owner,
-    status: c.status,
-    attempts: c.attempts,
-    error: c.error,
-    created_at: c.created_at,
-    started_at: c.started_at,
-    finished_at: c.finished_at,
-    final_decision: review?.decision ?? null,
-    final_payable_amount:
-      review?.payable_amount != null ? Number(review.payable_amount) : null,
-    final_turnaround_seconds:
-      review?.decision && reviewedMs ? (reviewedMs - createdMs) / 1000 : null,
-    page_count: c.sources.length,
-    network: c.network ?? adj?.network ?? null,
-    patient_name: r?.extraction?.patient_name ?? null,
-    hospital_name:
-      r?.reconciliation?.fields?.hospital_name?.value ??
-      r?.extraction?.hospital_name ??
-      null,
-    admission_date: r?.extraction?.admission_date ?? null,
-    total_billed:
-      r?.extraction?.total_billed != null
-        ? Number(r.extraction.total_billed)
-        : null,
-    payable_amount:
-      adj?.payable_amount != null ? Number(adj.payable_amount) : null,
-    decision: adj?.decision ?? null,
-    claim_type: adj?.claim_type ?? null,
-    fraud_flags: fraudFlags,
-    saved_steps: c.saved_steps,
-    review_status: reviewStatus,
-    queue_seconds: startedMs
-      ? (startedMs - createdMs) / 1000
-      : (Date.now() - createdMs) / 1000,
-    processing_seconds:
-      startedMs && finishedMs
-        ? (finishedMs - startedMs) / 1000
-        : startedMs
-          ? (Date.now() - startedMs) / 1000
-          : null,
-    turnaround_seconds:
-      c.status === "ready" && finishedMs
-        ? (finishedMs - createdMs) / 1000
-        : null,
-  };
 }
 
 function addEvent(c, event) {
@@ -154,57 +82,6 @@ function addEvent(c, event) {
   });
 }
 
-function filterSummaries(query) {
-  let list = Array.from(claims.values()).map(summarize);
-  for (const key of [
-    "status",
-    "decision",
-    "final_decision",
-    "claim_type",
-    "review_status",
-    "owner",
-  ]) {
-    if (query[key]) list = list.filter((item) => item[key] === query[key]);
-  }
-  if (query.network === "true" || query.network === "false") {
-    const target = query.network === "true";
-    list = list.filter((item) => item.network === target);
-  }
-  if (query.flagged === "true")
-    list = list.filter((item) => item.fraud_flags.length > 0);
-  if (query.flagged === "false")
-    list = list.filter((item) => item.fraud_flags.length === 0);
-  if (query.fraud_flag)
-    list = list.filter((item) => item.fraud_flags.includes(query.fraud_flag));
-  if (query.unassigned === "true")
-    list = list.filter((item) => item.owner == null);
-  if (query.unassigned === "false")
-    list = list.filter((item) => item.owner != null);
-  if (query.q && String(query.q).trim()) {
-    const needle = String(query.q).trim().toLowerCase();
-    list = list.filter((item) =>
-      [item.claim_id, item.policy_number, item.patient_name, item.hospital_name]
-        .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(needle)),
-    );
-  }
-  return list;
-}
-
-function mean(values) {
-  if (!values.length) return null;
-  return values.reduce((a, b) => a + b, 0) / values.length;
-}
-
-function percentile(values, p) {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const idx = (sorted.length - 1) * p;
-  const lo = Math.floor(idx);
-  const hi = Math.ceil(idx);
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
-}
-
 app.use("/api", async (req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   if (req.path === "/session") return next();
@@ -213,7 +90,9 @@ app.use("/api", async (req, res, next) => {
     next();
   } catch (error) {
     console.error("Failed to initialize claim store:", error);
-    res.status(500).json({ detail: "Database query failed. Please try again later." });
+    res
+      .status(503)
+      .json({ detail: "Database query failed. Please try again later." });
   }
 });
 
@@ -233,129 +112,16 @@ app.post("/api/policies/lookup", async (req, res) => {
 
   res.json(await core.policy(num));
 });
-app.get("/api/claims/metrics/summary", (req, res) => {
-  const list = filterSummaries(req.query);
-  const count = (fn) => list.filter(fn).length;
-  const finalized = list.filter((i) => i.final_decision != null);
-  const overridden = count((i) => i.review_status === "overridden");
-  const timedReady = list.filter((i) => i.turnaround_seconds != null);
-  const queued = list.filter((i) => i.status === "queued");
-  const nowMs = Date.now();
-  res.json({
-    total: list.length,
-    queued: queued.length,
-    processing: count((i) => i.status === "processing"),
-    ready: count((i) => i.status === "ready"),
-    failed: count((i) => i.status === "failed"),
-    needs_review: count((i) => i.review_status === "needs_review"),
-    awaiting_approval: count((i) => i.review_status === "awaiting_approval"),
-    flagged: count((i) => i.fraud_flags.length > 0),
-    approved: count((i) => i.review_status === "approved"),
-    overridden,
-    evidence_requested: count((i) => i.review_status === "evidence_requested"),
-    override_rate: finalized.length ? overridden / finalized.length : null,
-    mean_final_turnaround_seconds: mean(
-      list.map((i) => i.final_turnaround_seconds).filter((v) => v != null),
-    ),
-    timed_ready: timedReady.length,
-    mean_queue_seconds: mean(timedReady.map((i) => i.queue_seconds)),
-    mean_processing_seconds: mean(
-      timedReady.map((i) => i.processing_seconds).filter((v) => v != null),
-    ),
-    mean_turnaround_seconds: mean(timedReady.map((i) => i.turnaround_seconds)),
-    median_turnaround_seconds: percentile(
-      timedReady.map((i) => i.turnaround_seconds),
-      0.5,
-    ),
-    p95_turnaround_seconds: percentile(
-      timedReady.map((i) => i.turnaround_seconds),
-      0.95,
-    ),
-    oldest_queued_seconds: queued.length
-      ? Math.max(
-          ...queued.map(
-            (i) => (nowMs - new Date(i.created_at).getTime()) / 1000,
-          ),
-        )
-      : null,
-  });
+app.get("/api/claims/metrics/summary", async (req, res) => {
+  res.json(await store.getMetrics(req.query));
 });
 
-app.get("/api/claims/metrics/officers", (_req, res) => {
-  const byActor = new Map();
-  for (const c of claims.values()) {
-    for (const e of c.events) {
-      if (e.actor_type !== "officer") continue;
-      const key = e.actor_id ?? null;
-      if (!byActor.has(key)) {
-        byActor.set(key, {
-          actor_id: key,
-          actions: 0,
-          claimSet: new Set(),
-          accepted: 0,
-          overrides: 0,
-          corrections: 0,
-          requests: 0,
-          timed: 0,
-          active_seconds: 0,
-        });
-      }
-      const row = byActor.get(key);
-      row.actions += 1;
-      row.claimSet.add(c.claim_id);
-      if (e.event_type === "approve") row.accepted += 1;
-      if (e.event_type === "override") row.overrides += 1;
-      if (e.event_type === "correct") row.corrections += 1;
-      if (e.event_type === "request_evidence") row.requests += 1;
-      if (e.after_state?.active_seconds != null) {
-        row.timed += 1;
-        row.active_seconds += Number(e.after_state.active_seconds);
-      }
-    }
-  }
-  const rows = Array.from(byActor.values())
-    .map(({ claimSet, ...rest }) => ({
-      ...rest,
-      claims: claimSet.size,
-      active_seconds: rest.timed ? rest.active_seconds : null,
-    }))
-    .sort(
-      (a, b) =>
-        b.actions - a.actions ||
-        String(a.actor_id).localeCompare(String(b.actor_id)),
-    );
-  res.json(rows);
+app.get("/api/claims/metrics/officers", async (_req, res) => {
+  res.json(await store.getOfficerMetrics());
 });
 
-app.get("/api/claims", (req, res) => {
-  const page = Math.max(1, Number(req.query.page || 1));
-  const pageSize = Math.min(
-    100,
-    Math.max(1, Number(req.query.page_size || 10)),
-  );
-  const sort = String(req.query.sort || "created_at");
-  const order = req.query.order === "asc" ? 1 : -1;
-  const items = filterSummaries(req.query);
-  items.sort((a, b) => {
-    const va = a[sort];
-    const vb = b[sort];
-    if (va == null && vb == null) return a.claim_id.localeCompare(b.claim_id);
-    if (va == null) return 1;
-    if (vb == null) return -1;
-    if (typeof va === "number" && typeof vb === "number")
-      return (va - vb) * order;
-    return (
-      String(va).localeCompare(String(vb)) * order ||
-      a.claim_id.localeCompare(b.claim_id)
-    );
-  });
-  const start = (page - 1) * pageSize;
-  res.json({
-    total: items.length,
-    page,
-    page_size: pageSize,
-    items: items.slice(start, start + pageSize),
-  });
+app.get("/api/claims", async (req, res) => {
+  res.json(await store.listClaims(req.query));
 });
 
 async function intake(req, res, evaluation) {
@@ -386,12 +152,12 @@ async function intake(req, res, evaluation) {
   );
   const status_url =
     (evaluation ? "/api/eval/claims/" : "/api/claims/") + claimId;
-  const { sources, pageAssets } = await prepare(files);
-  const existing = claims.get(claimId);
+  const existing = await store.getSummary(claimId);
   if (existing) {
     if (existing.digest !== digest) invalid("Claim ID conflict", 409);
     return res.status(202).json({ status_url });
   }
+  const { sources, pageAssets } = await prepare(files);
   sources.forEach((s, i) => (s.digest = pageAssets.get(i + 1).digest));
   const now = new Date().toISOString();
   const claim = {
@@ -430,11 +196,10 @@ async function intake(req, res, evaluation) {
   };
 
   claim.digest = digest;
-  claims.set(claimId, claim);
   try {
     await save(claim);
   } catch (e) {
-    claims.delete(claimId);
+    store.cacheDelete(claimId);
     throw e;
   }
   worker.process(claim);
@@ -445,14 +210,14 @@ app.post("/api/claims/upload", upload.array("files", 40), (req, res) =>
 );
 if (["true", "1"].includes(process.env.ENABLE_EVAL)) {
   app.post("/api/eval/claims", (req, res) => intake(req, res, true));
-  app.get("/api/eval/claims/:id", (req, res) => {
-    const claim = claims.get(req.params.id);
+  app.get("/api/eval/claims/:id", async (req, res) => {
+    const claim = await store.getClaim(req.params.id);
     if (!claim) invalid("Unknown claim", 404);
     res.json(evalStatus(claim));
   });
 }
-app.get("/api/claims/:claim_id", (req, res) => {
-  const c = claims.get(req.params.claim_id);
+app.get("/api/claims/:claim_id", async (req, res) => {
+  const c = await store.getClaim(req.params.claim_id);
   if (!c) return res.status(404).json({ detail: "Unknown claim" });
   res.json({
     claim_id: c.claim_id,
@@ -464,7 +229,7 @@ app.get("/api/claims/:claim_id", (req, res) => {
 });
 
 app.post("/api/claims/:claim_id/retry", async (req, res) => {
-  const c = claims.get(req.params.claim_id);
+  const c = await store.getClaim(req.params.claim_id);
   if (!c) return res.status(404).json({ detail: "Unknown claim" });
   if (c.status !== "failed") {
     return res
@@ -490,11 +255,11 @@ app.post("/api/claims/:claim_id/retry", async (req, res) => {
   res.status(202).json({ status_url: `/api/claims/${c.claim_id}` });
 });
 
-app.get("/api/claims/:claim_id/details", (req, res) => {
-  const c = claims.get(req.params.claim_id);
+app.get("/api/claims/:claim_id/details", async (req, res) => {
+  const c = await store.getClaim(req.params.claim_id);
   if (!c) return res.status(404).json({ detail: "Unknown claim" });
   res.json({
-    ...summarize(c),
+    ...store.summarizeClaim(c),
     result: currentResult(c.result),
     pages: c.sources.map((src, i) => ({
       ...src,
@@ -504,8 +269,8 @@ app.get("/api/claims/:claim_id/details", (req, res) => {
   });
 });
 
-app.get("/api/claims/:claim_id/pages/:page_number", (req, res) => {
-  const c = claims.get(req.params.claim_id);
+app.get("/api/claims/:claim_id/pages/:page_number", async (req, res) => {
+  const c = await store.getClaim(req.params.claim_id);
   const pageNum = Number(req.params.page_number);
   const asset = c?.pageAssets.get(pageNum);
   if (!asset) return res.status(404).json({ detail: "Unknown claim or page" });
@@ -513,8 +278,8 @@ app.get("/api/claims/:claim_id/pages/:page_number", (req, res) => {
   res.type(asset.mime).send(asset.buffer);
 });
 
-app.get("/api/claims/:claim_id/pages/:page_number/words", (req, res) => {
-  const c = claims.get(req.params.claim_id);
+app.get("/api/claims/:claim_id/pages/:page_number/words", async (req, res) => {
+  const c = await store.getClaim(req.params.claim_id);
   const pageNum = Number(req.params.page_number);
   const asset = c?.pageAssets.get(pageNum);
   if (!asset) return res.status(404).json({ detail: "Unknown claim or page" });
@@ -522,7 +287,7 @@ app.get("/api/claims/:claim_id/pages/:page_number/words", (req, res) => {
 });
 
 app.patch("/api/claims/:claim_id/owner", async (req, res) => {
-  const c = claims.get(req.params.claim_id);
+  const c = await store.getClaim(req.params.claim_id);
   if (!c) return res.status(404).json({ detail: "Unknown claim" });
   const expected = req.body?.expected_owner ?? null;
   const owner = req.body?.owner ?? null;
@@ -547,7 +312,7 @@ app.patch("/api/claims/:claim_id/owner", async (req, res) => {
 });
 
 app.patch("/api/claims/:claim_id/network", async (req, res) => {
-  const c = claims.get(req.params.claim_id);
+  const c = await store.getClaim(req.params.claim_id);
   if (!c || c.status !== "ready")
     return res.status(404).json({ detail: "Completed claim not found" });
   const actor = req.get("X-Officer-ID") || "Demo";
@@ -598,7 +363,7 @@ app.patch("/api/claims/:claim_id/network", async (req, res) => {
 });
 
 app.post("/api/claims/:claim_id/review", async (req, res) => {
-  const c = claims.get(req.params.claim_id);
+  const c = await store.getClaim(req.params.claim_id);
   if (!c) return res.status(404).json({ detail: "Unknown claim" });
   const officer = req.get("X-Officer-ID");
   if (!officer)
@@ -749,16 +514,16 @@ app.post("/api/claims/:claim_id/review", async (req, res) => {
   });
 });
 
-app.get("/api/claims/:claim_id/revisions/:revision", (req, res) => {
-  const c = claims.get(req.params.claim_id);
+app.get("/api/claims/:claim_id/revisions/:revision", async (req, res) => {
+  const c = await store.getClaim(req.params.claim_id);
   const rev = Number(req.params.revision);
   const snap = c?.revisions.get(rev);
   if (!snap) return res.status(404).json({ detail: "Unknown claim revision" });
   res.json({ claim_id: c.claim_id, revision: rev, result: snap });
 });
 
-app.get("/api/claims/:claim_id/audit", (req, res) => {
-  const c = claims.get(req.params.claim_id);
+app.get("/api/claims/:claim_id/audit", async (req, res) => {
+  const c = await store.getClaim(req.params.claim_id);
   if (!c) return res.status(404).json({ detail: "Unknown claim" });
   const after = Math.max(0, Number(req.query.after || 0));
   const limit = Math.min(100, Math.max(1, Number(req.query.limit || 50)));
@@ -773,8 +538,8 @@ app.get("/api/claims/:claim_id/audit", (req, res) => {
   });
 });
 
-app.post("/api/claims/:claim_id/chat", (req, res) => {
-  const c = claims.get(req.params.claim_id);
+app.post("/api/claims/:claim_id/chat", async (req, res) => {
+  const c = await store.getClaim(req.params.claim_id);
   if (!c) return res.status(404).json({ detail: "Unknown claim" });
   if (c.status !== "ready" || c.revision !== req.body?.revision) {
     return res
@@ -909,15 +674,15 @@ app.post("/api/claims/:claim_id/chat", (req, res) => {
   });
 });
 
-app.get("/api/claims/:claim_id/submission", (req, res) => {
-  const c = claims.get(req.params.claim_id);
+app.get("/api/claims/:claim_id/submission", async (req, res) => {
+  const c = await store.getClaim(req.params.claim_id);
   if (!c?.submission)
     return res.status(404).json({ detail: "No core submission" });
   res.json(c.submission);
 });
 
 async function submit(req, res, send) {
-  const c = claims.get(req.params.claim_id);
+  const c = await store.getClaim(req.params.claim_id);
   if (!c) invalid("Unknown claim", 404);
   const actor = req.get("X-Officer-ID");
   if (!actor || actor !== c.owner) invalid("Assignment required", 403);
@@ -959,9 +724,17 @@ app.post("/api/claims/:claim_id/submission/reconcile", (req, res) =>
   submit(req, res, false),
 );
 app.use((err, req, res, next) => {
-  const code = err instanceof multer.MulterError ? 413 : err.status || 502;
+  const isDbError =
+    err?.message === "Database query failed. Please try again later.";
+  const code =
+    err instanceof multer.MulterError
+      ? 413
+      : isDbError
+        ? 503
+        : err.status || 502;
   res.status(code).json({
-    detail: code < 500 ? err.message : "Processing service unavailable",
+    detail:
+      code < 500 || isDbError ? err.message : "Processing service unavailable",
   });
 });
 // Serve built Vite frontend
