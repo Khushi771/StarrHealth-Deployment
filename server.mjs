@@ -9,7 +9,7 @@ import {
   invalid,
   MAX_BYTES,
 } from "./runtime/documents.mjs";
-import { evalStatus } from "./runtime/reconcile.mjs";
+import { evalStatus, currentResult } from "./runtime/reconcile.mjs";
 import express from "express";
 import multer from "multer";
 import path from "node:path";
@@ -459,7 +459,7 @@ app.get("/api/claims/:claim_id", (req, res) => {
     status: c.status,
     error: c.error,
     revision: c.revision,
-    result: c.result,
+    result: currentResult(c.result),
   });
 });
 
@@ -495,7 +495,7 @@ app.get("/api/claims/:claim_id/details", (req, res) => {
   if (!c) return res.status(404).json({ detail: "Unknown claim" });
   res.json({
     ...summarize(c),
-    result: c.result,
+    result: currentResult(c.result),
     pages: c.sources.map((src, i) => ({
       ...src,
       page_number: i + 1,
@@ -982,3 +982,4 @@ if (fs.existsSync(distDir)) {
 export const server = app.listen(port, host, () => {
   console.log(`Starr Health workbench listening on http://${host}:${port}`);
 });
+

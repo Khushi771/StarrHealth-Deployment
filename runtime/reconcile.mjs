@@ -84,6 +84,69 @@ function duplicates(c, others, pages) {
   return { keys, found };
 }
 
+// Lab and ID issuers are not evidence of the treating hospital.
+function fieldEvidence(k, pages) {
+  const priority = ["total_billed", "hospital_name", "bill_number"].includes(k)
+    ? "bill"
+    : "discharge";
+  const candidates = pages.filter(
+    (p) =>
+      p[k] != null &&
+      p[k] !== "" &&
+      (k !== "hospital_name" ||
+        ["bill", "discharge", "prescription"].includes(p.document_type)),
+  );
+  const best =
+    candidates.find((p) => p.document_type === priority) ??
+    (k === "hospital_name"
+      ? candidates.find((p) => p.document_type === "discharge")
+      : null) ??
+    candidates[0];
+  const value = best?.[k] ?? null;
+  const evidence = candidates.map((p) => ({
+    value: p[k],
+    page: p.page_number,
+    source: p.document_type,
+    comparison: matches(k, p[k], value) ? "matched" : "conflict",
+  }));
+  const conflict = evidence.some((e) => e.comparison === "conflict");
+  return {
+    value,
+    page: best?.page_number ?? null,
+    status: !best ? "missing" : conflict ? "conflict" : "verified",
+    reason: !best
+      ? "No visible evidence"
+      : conflict
+        ? "Documents disagree"
+        : "Source page selected",
+    evidence,
+  };
+}
+
+// Update the current view of older packets without rewriting audit history.
+export function currentResult(result) {
+  const old = result?.reconciliation?.fields?.hospital_name;
+  const pages = result?.extraction?.pages;
+  if (
+    !old ||
+    !pages ||
+    !old.evidence?.some((e) => ["other", "id"].includes(e.source))
+  )
+    return result;
+  const hospital = fieldEvidence(
+    "hospital_name",
+    pages.filter((p) => !p.duplicate_of),
+  );
+  const reconciliation = result.reconciliation;
+  return {
+    ...result,
+    reconciliation: {
+      ...reconciliation,
+      fields: { ...reconciliation.fields, hospital_name: hospital },
+    },
+  };
+}
+
 export function reconcile(c, packet, policy, claims) {
   const pages = packet.pages.filter((p) => !p.duplicate_of);
   const fields = {},
@@ -97,37 +160,13 @@ export function reconcile(c, packet, policy, claims) {
     "bill_number",
     "procedure",
   ]) {
-    const priority = ["total_billed", "hospital_name", "bill_number"].includes(
-      k,
-    )
-      ? "bill"
-      : "discharge";
-    const candidates = pages.filter((p) => p[k] != null && p[k] !== "");
-    const best =
-      candidates.find((p) => p.document_type === priority) ?? candidates[0];
-    const value = best?.[k] ?? null;
-    const evidence = candidates.map((p) => ({
-      value: p[k],
-      page: p.page_number,
-      source: p.document_type,
-      comparison: matches(k, p[k], value) ? "matched" : "conflict",
-    }));
-    const conflict = evidence.some((e) => e.comparison === "conflict");
+    fields[k] = fieldEvidence(k, pages);
+    const { value, status } = fields[k];
+    const conflict = status === "conflict";
     if (conflict && ["age", "patient_name"].includes(k))
       flags.add("name_age_mismatch");
-    if ((conflict || !best) && evalFields.includes(k))
+    if ((conflict || status === "missing") && evalFields.includes(k))
       review.push("Verify " + k.replaceAll("_", " "));
-    fields[k] = {
-      value,
-      page: best?.page_number ?? null,
-      status: !best ? "missing" : conflict ? "conflict" : "verified",
-      reason: !best
-        ? "No visible evidence"
-        : conflict
-          ? "Documents disagree"
-          : "Source page selected",
-      evidence,
-    };
     extraction[k] = value;
     extraction.sources[k] = fields[k].page;
   }

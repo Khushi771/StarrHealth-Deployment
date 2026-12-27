@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { openStore } from "./store.mjs";
 import { jobs } from "./jobs.mjs";
 import { prepare, publicTarget } from "./documents.mjs";
-import { reconcile, evalStatus } from "./reconcile.mjs";
+import { reconcile, evalStatus, currentResult } from "./reconcile.mjs";
 import { Core, mismatch } from "./soap.mjs";
 import { extract } from "./gemini.mjs";
 const policy = { plan: "SENIOR", age: 70, sum_insured: 300000 };
@@ -184,4 +184,46 @@ test("SOAP refreshes an expired session", async () => {
   );
   assert.equal(await core.status("A"), null);
   assert.equal(logins, 2);
+});
+
+test("outside laboratory is not a hospital conflict, including saved results", () => {
+  const data = packet();
+  data.pages[0].hospital_name = "Apollo Lite Clinic";
+  data.pages.push(
+    {
+      page_number: 2,
+      document_type: "discharge",
+      hospital_name: "Apollo Lite Clinic",
+    },
+    {
+      page_number: 3,
+      document_type: "prescription",
+      hospital_name: "Apollo Lite Clinic",
+    },
+    {
+      page_number: 4,
+      document_type: "other",
+      subtype: "lab_report",
+      hospital_name: "Precision Diagnostics Lab",
+      age: 90,
+    },
+  );
+  const result = reconcile(claim(), data, policy, new Map());
+  const hospital = result.reconciliation.fields.hospital_name;
+  assert.equal(hospital.status, "verified");
+  assert.equal(hospital.evidence.length, 3);
+  assert.ok(result.fraud_flags.includes("name_age_mismatch"));
+  hospital.status = "conflict";
+  hospital.evidence.push({ source: "other", page: 4, comparison: "conflict" });
+  assert.equal(
+    currentResult(result).reconciliation.fields.hospital_name.status,
+    "verified",
+  );
+  assert.equal(hospital.status, "conflict");
+  data.pages[1].hospital_name = "Another Hospital";
+  assert.equal(
+    reconcile(claim(), data, policy, new Map()).reconciliation.fields
+      .hospital_name.status,
+    "conflict",
+  );
 });
